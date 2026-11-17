@@ -72,8 +72,12 @@ func TestConfigValidation(t *testing.T) {
 func TestLoadDirectEnv(t *testing.T) {
 	os.Setenv("ENVIRONMENT", "production")
 	os.Setenv("AUTH_JWT_SECRET", "super-secret-key-1234567890123456")
+	os.Setenv("MONGO_URI", "mongodb://test-cluster:27017")
+	os.Setenv("MONGO_DATABASE", "test_db")
 	defer os.Unsetenv("ENVIRONMENT")
 	defer os.Unsetenv("AUTH_JWT_SECRET")
+	defer os.Unsetenv("MONGO_URI")
+	defer os.Unsetenv("MONGO_DATABASE")
 
 	cfg, err := Load()
 	if err != nil {
@@ -81,6 +85,9 @@ func TestLoadDirectEnv(t *testing.T) {
 	}
 	if cfg.Environment != EnvironmentProduction {
 		t.Fatalf("expected Environment production, got %q", cfg.Environment)
+	}
+	if cfg.Mongo.URI != "mongodb://test-cluster:27017" {
+		t.Fatalf("expected Mongo URI 'mongodb://test-cluster:27017', got %q", cfg.Mongo.URI)
 	}
 }
 
@@ -173,10 +180,12 @@ func TestLoadVaultProductionFormat(t *testing.T) {
 					"data": map[string]any{
 						"SERVICE_NAME":           "cas-prod-service",
 						"CAS_PORT":               8090,
-						"MONGODB_URL":            "mongodb://mongo.bank.internal:27017",
-						"CAS_DB":                 "cas_prod_db",
-						"POSTGRES_DATABASE_HOST": "postgres.bank.internal",
-						"POSTGRES_DATABASE_PORT": 5432,
+						"MONGODB_URL":                 "mongodb://mongo.bank.internal:27017",
+						"MONGODB_DBNAME":              "cas_prod_mongo_db",
+						"CAS_DB":                      "cas_prod_db",
+						"POSTGRES_DATABASE_HOST":      "postgres.bank.internal",
+						"POSTGRES_DATABASE_PORT":      5432,
+						"POSTGRES_DATABASE_BASICAUTH": "pgcipher.pgtag",
 						"REDIS_HOST":             "sentinel-1.bank.internal,sentinel-2.bank.internal",
 						"REDIS_PORT":             26379,
 						"BASIC_BASICAUTH":        "auth-cipher.auth-tag",
@@ -319,6 +328,7 @@ func TestSuperapCardsMSCompatibility(t *testing.T) {
 						"PG_URI":                    "postgresql://user:pass@10.0.0.1:5432/[PG_DB]?sslmode=disable",
 						"DATABASE_NAME":             "superapp_cards_db",
 						"MONGODB_URL":               "mongodb://mongo-cards:27017",
+						"MONGODB_DBNAME":            "superapp_cards_mongo_db",
 						"MONGO_HOST":                "mongo-cards",
 						"MONGO_BASICAUTH":           "mongo-auth-hash.tag",
 						"POSTGRES_BASICAUTH":        "pg-auth-hash.tag",
@@ -381,11 +391,11 @@ func TestSuperapCardsMSCompatibility(t *testing.T) {
 	if cfg.BankClient.BaseURL != "https://api.mastercard.com" {
 		t.Errorf("expected BankClient BaseURL from MASTERCARD_BASE_URL, got %s", cfg.BankClient.BaseURL)
 	}
-	if cfg.BankClient.APIKey != "mc-api-key-xyz123" {
-		t.Errorf("expected BankClient APIKey from MASTERCARD_API_KEY, got %s", cfg.BankClient.APIKey)
+	if cfg.Get("MASTERCARD_API_KEY") != "mc-api-key-xyz123" {
+		t.Errorf("expected cfg.Get('MASTERCARD_API_KEY'), got %s", cfg.Get("MASTERCARD_API_KEY"))
 	}
-	if cfg.BankClient.CoBrandedBaseURL != "https://cobranded.mastercard.com" {
-		t.Errorf("expected CoBrandedBaseURL from MASTERCARD_CO_BRANDED_URL, got %s", cfg.BankClient.CoBrandedBaseURL)
+	if cfg.Get("MASTERCARD_CO_BRANDED_URL") != "https://cobranded.mastercard.com" {
+		t.Errorf("expected cfg.Get('MASTERCARD_CO_BRANDED_URL'), got %s", cfg.Get("MASTERCARD_CO_BRANDED_URL"))
 	}
 
 	// 5. Custom key accessors
@@ -486,4 +496,33 @@ func TestSharedProductionSecretWithoutServiceName(t *testing.T) {
 		t.Errorf("expected version.Current().ServiceName 'go-bootstrap', got %s", version.Current().ServiceName)
 	}
 }
+
+func TestZeroToleranceForHardcodedFallbacks(t *testing.T) {
+	// Mock Vault secret missing Mongo URI
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{
+			"data": map[string]any{
+				"data": map[string]any{
+					"HTTP_PORT":   "8080",
+					"ENVIRONMENT": "production",
+					"_JWTSECRET":  "valid-jwt-secret-1234567890123456",
+					// Note: MONGODB_URL and MONGODB_DBNAME are missing!
+				},
+			},
+		})
+	}))
+	defer server.Close()
+
+	t.Setenv("VAULT_ADDR", server.URL)
+	t.Setenv("VAULT_TOKEN", "test-token")
+	t.Setenv("VAULT_PATH_CARD", "secret/data/cards")
+	t.Setenv("VAULT_ENCRYPTION_PATH", "")
+
+	_, err := Load()
+	if err == nil {
+		t.Fatal("expected failure when Mongo URI is missing, got nil (hardcoded fallback was unexpectedly used)")
+	}
+}
+
 

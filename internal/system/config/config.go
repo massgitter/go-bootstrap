@@ -228,14 +228,8 @@ type CryptoConfig struct {
 }
 
 type BankClientConfig struct {
-	BaseURL          string        `json:"baseUrl,omitempty"`
-	TokenURL         string        `json:"tokenUrl,omitempty"`
-	ClientID         string        `json:"clientId,omitempty"`
-	ClientSecret     string        `json:"clientSecret,omitempty"`
-	APIKey           string        `json:"apiKey,omitempty"`
-	CoBrandedBaseURL string        `json:"coBrandedBaseUrl,omitempty"`
-	Scope            string        `json:"scope,omitempty"`
-	Timeout          time.Duration `json:"timeout,omitempty"`
+	BaseURL string        `json:"baseUrl,omitempty"`
+	Timeout time.Duration `json:"timeout,omitempty"`
 }
 
 // Load builds and validates the service configuration.
@@ -346,8 +340,8 @@ func (c Config) Validate() error {
 			if c.Postgres.Port <= 0 {
 				problems = append(problems, "postgres.port must be positive when postgres.enabled is true and uri is not provided")
 			}
-			if strings.TrimSpace(c.Postgres.User) == "" {
-				problems = append(problems, "postgres.user must be set when postgres.enabled is true and uri is not provided")
+			if strings.TrimSpace(c.Postgres.User) == "" && strings.TrimSpace(c.Postgres.EncryptedBasicAuth) == "" {
+				problems = append(problems, "postgres.user or postgres.encryptedBasicAuth must be set when postgres.enabled is true and uri is not provided")
 			}
 			if strings.TrimSpace(c.Postgres.Database) == "" {
 				problems = append(problems, "postgres.database must be set when postgres.enabled is true and uri is not provided")
@@ -406,14 +400,8 @@ type rawCryptoConfig struct {
 }
 
 type rawBankClientConfig struct {
-	BaseURL          string `json:"baseUrl,omitempty"`
-	TokenURL         string `json:"tokenUrl,omitempty"`
-	ClientID         string `json:"clientId,omitempty"`
-	ClientSecret     string `json:"clientSecret,omitempty"`
-	APIKey           string `json:"apiKey,omitempty"`
-	CoBrandedBaseURL string `json:"coBrandedBaseUrl,omitempty"`
-	Scope            string `json:"scope,omitempty"`
-	Timeout          string `json:"timeout,omitempty"`
+	BaseURL string `json:"baseUrl,omitempty"`
+	Timeout string `json:"timeout,omitempty"`
 }
 
 type rawHTTPConfig struct {
@@ -594,14 +582,8 @@ func buildConfig(raw rawConfig, vaultEnabled bool, bootstrap vaultBootstrapConfi
 
 	bankTimeout, _ := parseOptionalDurationValue("bankClient.timeout", raw.BankClient.Timeout, 30*time.Second)
 	bankClientCfg := BankClientConfig{
-		BaseURL:          strings.TrimSpace(raw.BankClient.BaseURL),
-		TokenURL:         strings.TrimSpace(raw.BankClient.TokenURL),
-		ClientID:         strings.TrimSpace(raw.BankClient.ClientID),
-		ClientSecret:     strings.TrimSpace(raw.BankClient.ClientSecret),
-		APIKey:           strings.TrimSpace(raw.BankClient.APIKey),
-		CoBrandedBaseURL: strings.TrimSpace(raw.BankClient.CoBrandedBaseURL),
-		Scope:            strings.TrimSpace(raw.BankClient.Scope),
-		Timeout:          bankTimeout,
+		BaseURL: strings.TrimSpace(raw.BankClient.BaseURL),
+		Timeout: bankTimeout,
 	}
 
 	cryptoCfg := CryptoConfig{
@@ -870,9 +852,6 @@ func toBool(v any, defaultValue bool) (bool, error) {
 
 func loadRawConfigFromEnv(envMap map[string]string) rawConfig {
 	mongoURI := resolveFirst(envMap, "MONGO_URI", "MONGODB_URL")
-	if mongoURI == "" && resolveFirst(envMap, "MONGODB_HOST", "MONGO_HOST") == "" {
-		mongoURI = "mongodb://localhost:27017"
-	}
 
 	pgDefault := "false"
 	if resolveFirst(envMap, "PG_URI", "POSTGRES_URI", "DATABASE_URL", "POSTGRES_DATABASE_HOST", "POSTGRES_HOST", "DB_HOST", "CAS_DB", "LOCAL_CARDS_DB", "CARDLESS_WITHDRAWAL_DB", "MASTERCARD_DB") != "" {
@@ -907,7 +886,7 @@ func loadRawConfigFromEnv(envMap map[string]string) rawConfig {
 		},
 		Mongo: rawMongoConfig{
 			URI:                    mongoURI,
-			Database:               resolveFirstDefault(envMap, "bootstrap_db", "MONGO_DATABASE", "MONGODB_DBNAME"),
+			Database:               resolveFirst(envMap, "MONGO_DATABASE", "MONGODB_DBNAME"),
 			Host:                   resolveFirst(envMap, "MONGODB_HOST", "MONGO_HOST"),
 			Port:                   resolveFirst(envMap, "MONGODB_PORT", "MONGO_PORT"),
 			EncryptedBasicAuth:     resolveFirst(envMap, "MONGODB_BASICAUTH", "MONGODB_BASIC_AUTH", "MONGO_BASICAUTH"),
@@ -934,11 +913,11 @@ func loadRawConfigFromEnv(envMap map[string]string) rawConfig {
 		Postgres: rawPostgresConfig{
 			Enabled:            resolveFirstDefault(envMap, pgDefault, "DB_ENABLED", "POSTGRES_ENABLED"),
 			URI:                resolveFirst(envMap, "PG_URI", "POSTGRES_URI", "DATABASE_URL"),
-			Host:               resolveFirstDefault(envMap, "localhost", "POSTGRES_DATABASE_HOST", "POSTGRES_HOST", "DB_HOST"),
-			Port:               resolveFirstDefault(envMap, "5432", "POSTGRES_DATABASE_PORT", "POSTGRES_PORT", "DB_PORT"),
-			User:               resolveFirstDefault(envMap, "postgres", "POSTGRES_DATABASE_USER", "POSTGRES_USER", "DB_USER"),
+			Host:               resolveFirst(envMap, "POSTGRES_DATABASE_HOST", "POSTGRES_HOST", "DB_HOST"),
+			Port:               resolveFirst(envMap, "POSTGRES_DATABASE_PORT", "POSTGRES_PORT", "DB_PORT"),
+			User:               resolveFirst(envMap, "POSTGRES_DATABASE_USER", "POSTGRES_USER", "DB_USER"),
 			Password:           resolveFirst(envMap, "POSTGRES_DATABASE_PASSWORD", "POSTGRES_PASSWORD", "DB_PASSWORD"),
-			Database:           resolveFirstDefault(envMap, "superapp", "POSTGRES_DATABASE_NAME", "CAS_DB", "LOCAL_CARDS_DB", "CARDLESS_WITHDRAWAL_DB", "MASTERCARD_DB", "DATABASE_NAME", "PG_DATABASE", "DB_NAME", "POSTGRES_DB"),
+			Database:           resolveFirst(envMap, "POSTGRES_DATABASE_NAME", "CAS_DB", "LOCAL_CARDS_DB", "CARDLESS_WITHDRAWAL_DB", "MASTERCARD_DB", "DATABASE_NAME", "PG_DATABASE", "DB_NAME", "POSTGRES_DB"),
 			SSLMode:            resolveFirstDefault(envMap, "disable", "POSTGRES_SSLMODE", "DB_SSLMODE"),
 			EncryptedBasicAuth: resolveFirst(envMap, "POSTGRES_DATABASE_BASICAUTH", "POSTGRES_BASICAUTH", "POSTGRES_BASIC_AUTH", "DB_BASICAUTH"),
 			Options:            resolveFirst(envMap, "POSTGRES_OPTIONS", "DB_OPTIONS"),
@@ -974,14 +953,8 @@ func loadRawConfigFromEnv(envMap map[string]string) rawConfig {
 			PWDiv:        resolveFirst(envMap, "PWDiv", "PWD_IV", "IV"),
 		},
 		BankClient: rawBankClientConfig{
-			BaseURL:          resolveFirst(envMap, "BANK_BASE_URL", "CAS_BASE_URL", "MASTERCARD_BASE_URL"),
-			TokenURL:         resolveFirst(envMap, "BANK_TOKEN_URL", "TOKEN_URL"),
-			ClientID:         resolveFirst(envMap, "BANK_CLIENT_ID", "TOKEN_USERNAME"),
-			ClientSecret:     resolveFirst(envMap, "BANK_CLIENT_SECRET", "TOKEN_PASSWORD"),
-			APIKey:           resolveFirst(envMap, "BANK_API_KEY", "MASTERCARD_API_KEY"),
-			CoBrandedBaseURL: resolveFirst(envMap, "BANK_CO_BRANDED_URL", "MASTERCARD_CO_BRANDED_URL"),
-			Scope:            resolveFirst(envMap, "BANK_SCOPE"),
-			Timeout:          resolveFirstDefault(envMap, "30s", "BANK_TIMEOUT"),
+			BaseURL: resolveFirst(envMap, "BANK_BASE_URL", "CAS_BASE_URL", "MASTERCARD_BASE_URL"),
+			Timeout: resolveFirstDefault(envMap, "30s", "BANK_TIMEOUT"),
 		},
 	}
 }
