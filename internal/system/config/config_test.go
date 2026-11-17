@@ -245,11 +245,11 @@ func TestLoadVaultProductionFormat(t *testing.T) {
 	if !cfg.Cache.Redis.SentinelEnabled {
 		t.Errorf("expected Redis SentinelEnabled to be auto-detected from comma-separated host")
 	}
-	if cfg.Crypto.ServerPrivateKeyHex != "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" {
-		t.Errorf("expected ServerPrivateKeyHex from enc path, got %s", cfg.Crypto.ServerPrivateKeyHex)
+	if cfg.Get("SERVER_PRIVATE_KEY") != "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" {
+		t.Errorf("expected SERVER_PRIVATE_KEY from enc path via cfg.Get(), got %s", cfg.Get("SERVER_PRIVATE_KEY"))
 	}
-	if cfg.Crypto.ServerPublicKeyHex != "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210" {
-		t.Errorf("expected ServerPublicKeyHex from enc path, got %s", cfg.Crypto.ServerPublicKeyHex)
+	if cfg.Get("SERVER_PUBLIC_KEY") != "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210" {
+		t.Errorf("expected SERVER_PUBLIC_KEY from enc path via cfg.Get(), got %s", cfg.Get("SERVER_PUBLIC_KEY"))
 	}
 	if cfg.Crypto.PWDSecretKey != "pwd-secret-32-byte-key-12345678" {
 		t.Errorf("expected PWDSecretKey, got %s", cfg.Crypto.PWDSecretKey)

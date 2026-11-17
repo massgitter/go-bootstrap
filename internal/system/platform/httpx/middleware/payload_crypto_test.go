@@ -2,7 +2,9 @@ package middleware
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -122,3 +124,38 @@ func TestPayloadCryptoMiddleware_TamperedPayloadRejected(t *testing.T) {
 		t.Fatalf("expected 400 Bad Request, got status %d", rec.Code)
 	}
 }
+
+type mockRedisClient struct {
+	data map[string]string
+}
+
+func (m *mockRedisClient) Get(ctx context.Context, key string) (string, error) {
+	if val, ok := m.data[key]; ok {
+		return val, nil
+	}
+	return "", fmt.Errorf("redis: nil")
+}
+
+func TestRedisKeyProvider(t *testing.T) {
+	mockRedis := &mockRedisClient{
+		data: map[string]string{
+			"SERVER_PRIVATE_KEY": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		},
+	}
+
+	provider := NewRedisKeyProvider(mockRedis)
+	key, err := provider.GetServerPrivateKey(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if key != "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" {
+		t.Fatalf("expected private key, got %q", key)
+	}
+
+	// Missing key test
+	mockRedis.data["SERVER_PRIVATE_KEY"] = ""
+	if _, err := provider.GetServerPrivateKey(context.Background()); err == nil {
+		t.Fatal("expected error on empty key, got nil")
+	}
+}
+

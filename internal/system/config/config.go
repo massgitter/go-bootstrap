@@ -223,10 +223,8 @@ func (p PostgresConfig) DSN() string {
 }
 
 type CryptoConfig struct {
-	ServerPrivateKeyHex string `json:"serverPrivateKeyHex,omitempty"`
-	ServerPublicKeyHex  string `json:"serverPublicKeyHex,omitempty"`
-	PWDSecretKey        string `json:"pwdSecretKey,omitempty"`
-	PWDiv               string `json:"pwdIv,omitempty"`
+	PWDSecretKey string `json:"pwdSecretKey,omitempty"`
+	PWDiv        string `json:"pwdIv,omitempty"`
 }
 
 type BankClientConfig struct {
@@ -403,10 +401,8 @@ type rawPostgresConfig struct {
 }
 
 type rawCryptoConfig struct {
-	ServerPrivateKeyHex string `json:"serverPrivateKeyHex,omitempty"`
-	ServerPublicKeyHex  string `json:"serverPublicKeyHex,omitempty"`
-	PWDSecretKey        string `json:"pwdSecretKey,omitempty"`
-	PWDiv               string `json:"pwdIv,omitempty"`
+	PWDSecretKey string `json:"pwdSecretKey,omitempty"`
+	PWDiv        string `json:"pwdIv,omitempty"`
 }
 
 type rawBankClientConfig struct {
@@ -609,10 +605,8 @@ func buildConfig(raw rawConfig, vaultEnabled bool, bootstrap vaultBootstrapConfi
 	}
 
 	cryptoCfg := CryptoConfig{
-		ServerPrivateKeyHex: strings.TrimSpace(raw.Crypto.ServerPrivateKeyHex),
-		ServerPublicKeyHex:  strings.TrimSpace(raw.Crypto.ServerPublicKeyHex),
-		PWDSecretKey:        strings.TrimSpace(raw.Crypto.PWDSecretKey),
-		PWDiv:               strings.TrimSpace(raw.Crypto.PWDiv),
+		PWDSecretKey: strings.TrimSpace(raw.Crypto.PWDSecretKey),
+		PWDiv:        strings.TrimSpace(raw.Crypto.PWDiv),
 	}
 
 	basicAuthCfg := BasicAuthConfig{
@@ -976,10 +970,8 @@ func loadRawConfigFromEnv(envMap map[string]string) rawConfig {
 			},
 		},
 		Crypto: rawCryptoConfig{
-			ServerPrivateKeyHex: resolveFirst(envMap, "SERVER_PRIVATE_KEY"),
-			ServerPublicKeyHex:  resolveFirst(envMap, "SERVER_PUBLIC_KEY"),
-			PWDSecretKey:        resolveFirst(envMap, "PWDSecretKey", "PWD_SECRET_KEY"),
-			PWDiv:               resolveFirst(envMap, "PWDiv", "PWD_IV", "IV"),
+			PWDSecretKey: resolveFirst(envMap, "PWDSecretKey", "PWD_SECRET_KEY"),
+			PWDiv:        resolveFirst(envMap, "PWDiv", "PWD_IV", "IV"),
 		},
 		BankClient: rawBankClientConfig{
 			BaseURL:          resolveFirst(envMap, "BANK_BASE_URL", "CAS_BASE_URL", "MASTERCARD_BASE_URL"),

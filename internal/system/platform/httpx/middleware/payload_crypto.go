@@ -26,6 +26,41 @@ func (s StaticKeyProvider) GetServerPrivateKey(ctx context.Context) (string, err
 	return string(s), nil
 }
 
+// RedisGetter abstracts key retrieval from Redis or any distributed cache store.
+type RedisGetter interface {
+	Get(ctx context.Context, key string) (string, error)
+}
+
+// RedisKeyProvider fetches the active server private key dynamically from Redis,
+// matching the production banking microservices pattern (default key: "SERVER_PRIVATE_KEY").
+type RedisKeyProvider struct {
+	client RedisGetter
+	key    string
+}
+
+func NewRedisKeyProvider(client RedisGetter, key ...string) *RedisKeyProvider {
+	k := "SERVER_PRIVATE_KEY"
+	if len(key) > 0 && key[0] != "" {
+		k = key[0]
+	}
+	return &RedisKeyProvider{client: client, key: k}
+}
+
+func (r *RedisKeyProvider) GetServerPrivateKey(ctx context.Context) (string, error) {
+	if r.client == nil {
+		return "", fmt.Errorf("redis key provider: redis client is nil")
+	}
+	val, err := r.client.Get(ctx, r.key)
+	if err != nil {
+		return "", fmt.Errorf("fetch %s from redis: %w", r.key, err)
+	}
+	val = strings.TrimSpace(val)
+	if val == "" {
+		return "", fmt.Errorf("server private key (%s) in redis is empty", r.key)
+	}
+	return val, nil
+}
+
 type EncryptedRequestBody struct {
 	EncryptedPayload string `json:"encryptedPayload"`
 	IV               string `json:"iv"`
