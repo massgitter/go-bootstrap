@@ -7,7 +7,7 @@ import (
 	"go-bootstrap/internal/system/config"
 )
 
-func NewLogger(cfg config.Config) *slog.Logger {
+func NewLogger(serviceName string, cfg config.Config) *slog.Logger {
 	opts := &slog.HandlerOptions{
 		Level: cfg.LogLevel,
 	}
@@ -19,10 +19,12 @@ func NewLogger(cfg config.Config) *slog.Logger {
 		handler = slog.NewTextHandler(os.Stdout, opts)
 	}
 
-	logger := slog.New(handler).With(
-		"service", cfg.ServiceName,
-		"env", cfg.Environment.String(),
-	)
+	attrs := []any{"env", cfg.Environment.String()}
+	if serviceName != "" {
+		attrs = append(attrs, "service", serviceName)
+	}
+
+	logger := slog.New(handler).With(attrs...)
 	slog.SetDefault(logger)
 	return logger
 }

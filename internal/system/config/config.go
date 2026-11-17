@@ -39,7 +39,6 @@ var vaultHTTPClient = &http.Client{
 }
 
 type Config struct {
-	ServiceName     string            `json:"serviceName"`
 	Environment     Environment       `json:"environment"`
 	LogLevel        slog.Level        `json:"logLevel"`
 	ShutdownTimeout time.Duration     `json:"shutdownTimeout"`
@@ -278,9 +277,6 @@ func Load() (*Config, error) {
 func (c Config) Validate() error {
 	var problems []string
 
-	if strings.TrimSpace(c.ServiceName) == "" {
-		problems = append(problems, "service name must not be empty")
-	}
 	if _, err := ParseEnvironment(c.Environment.String()); err != nil {
 		problems = append(problems, err.Error())
 	}
@@ -370,7 +366,6 @@ func (c Config) Validate() error {
 // ===== Internal Construction & Raw Types =====
 
 type rawConfig struct {
-	ServiceName     string              `json:"serviceName"`
 	Environment     string              `json:"environment"`
 	LogLevel        string              `json:"logLevel"`
 	ShutdownTimeout string              `json:"shutdownTimeout"`
@@ -627,7 +622,6 @@ func buildConfig(raw rawConfig, vaultEnabled bool, bootstrap vaultBootstrapConfi
 	}
 
 	cfg := &Config{
-		ServiceName:     strings.TrimSpace(raw.ServiceName),
 		Environment:     environment,
 		LogLevel:        logLevel,
 		ShutdownTimeout: shutdownTimeout,
@@ -902,7 +896,6 @@ func loadRawConfigFromEnv(envMap map[string]string) rawConfig {
 	}
 
 	return rawConfig{
-		ServiceName:     resolveFirstDefault(envMap, "go-bootstrap", "SERVICE_NAME"),
 		Environment:     resolveFirstDefault(envMap, "development", "ENVIRONMENT", "NODE_ENV"),
 		LogLevel:        resolveFirstDefault(envMap, "INFO", "LOG_LEVEL"),
 		ShutdownTimeout: resolveFirstDefault(envMap, "15s", "SHUTDOWN_TIMEOUT"),
@@ -1137,21 +1130,23 @@ func loadRawConfigFromVault(bootstrap vaultBootstrapConfig, dotEnvValues map[str
 		return rawConfig{}, nil, fmt.Errorf("read vault main path %s: %w", bootstrap.Path, err)
 	}
 
-	// Check if secret data is stored as a nested rawConfig JSON
-	if dataBytes, err := json.Marshal(vaultData); err == nil {
-		var nested rawConfig
-		if err := json.Unmarshal(dataBytes, &nested); err == nil && nested.ServiceName != "" {
-			mergedEnv := make(map[string]string)
-			for k, v := range dotEnvValues {
-				mergedEnv[k] = v
-			}
-			for _, entry := range os.Environ() {
-				parts := strings.SplitN(entry, "=", 2)
-				if len(parts) == 2 && parts[1] != "" {
-					mergedEnv[parts[0]] = parts[1]
+	// Check if secret data is stored as a nested rawConfig JSON (e.g., {"http": {...}, "mongo": {...}})
+	if isNestedRawConfig(vaultData) {
+		if dataBytes, err := json.Marshal(vaultData); err == nil {
+			var nested rawConfig
+			if err := json.Unmarshal(dataBytes, &nested); err == nil {
+				mergedEnv := make(map[string]string)
+				for k, v := range dotEnvValues {
+					mergedEnv[k] = v
 				}
+				for _, entry := range os.Environ() {
+					parts := strings.SplitN(entry, "=", 2)
+					if len(parts) == 2 && parts[1] != "" {
+						mergedEnv[parts[0]] = parts[1]
+					}
+				}
+				return nested, mergedEnv, nil
 			}
-			return nested, mergedEnv, nil
 		}
 	}
 
@@ -1271,6 +1266,19 @@ func flattenVaultData(data map[string]any) map[string]string {
 		}
 	}
 	return result
+}
+
+func isNestedRawConfig(vaultData map[string]any) bool {
+	if _, ok := vaultData["http"].(map[string]any); ok {
+		return true
+	}
+	if _, ok := vaultData["mongo"].(map[string]any); ok {
+		return true
+	}
+	if _, ok := vaultData["postgres"].(map[string]any); ok {
+		return true
+	}
+	return false
 }
 
 func loginWithAppRole(addr, roleID, secretID string) (string, error) {

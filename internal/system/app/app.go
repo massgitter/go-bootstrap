@@ -22,7 +22,7 @@ type App struct {
 }
 
 func New(cfg config.Config, logger *slog.Logger, build version.Info, deps RuntimeDependencies) *App {
-	healthService := health.NewService(cfg.ServiceName, cfg.Environment.String(), build)
+	healthService := health.NewService(build.ServiceName, cfg.Environment.String(), build)
 	registerInfrastructureReadiness(healthService, deps)
 
 	router := httptransport.NewRouter(httptransport.Dependencies{

@@ -23,8 +23,8 @@ func main() {
 		os.Exit(1)
 	}
 
-	logger := observability.NewLogger(*cfg)
 	build := version.Current()
+	logger := observability.NewLogger(build.ServiceName, *cfg)
 
 	logger.Info("starting application",
 		"version", build.Version,

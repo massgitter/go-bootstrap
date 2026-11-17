@@ -7,11 +7,12 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	"go-bootstrap/internal/system/version"
 )
 
 func TestConfigValidation(t *testing.T) {
 	cfg := Config{
-		ServiceName:     "test-service",
 		Environment:     EnvironmentDevelopment,
 		ShutdownTimeout: 5 * time.Second,
 		HTTP: HTTPConfig{
@@ -69,17 +70,17 @@ func TestConfigValidation(t *testing.T) {
 }
 
 func TestLoadDirectEnv(t *testing.T) {
-	os.Setenv("SERVICE_NAME", "my-test-app")
+	os.Setenv("ENVIRONMENT", "production")
 	os.Setenv("AUTH_JWT_SECRET", "super-secret-key-1234567890123456")
-	defer os.Unsetenv("SERVICE_NAME")
+	defer os.Unsetenv("ENVIRONMENT")
 	defer os.Unsetenv("AUTH_JWT_SECRET")
 
 	cfg, err := Load()
 	if err != nil {
 		t.Fatalf("Load failed: %v", err)
 	}
-	if cfg.ServiceName != "my-test-app" {
-		t.Fatalf("expected ServiceName 'my-test-app', got %q", cfg.ServiceName)
+	if cfg.Environment != EnvironmentProduction {
+		t.Fatalf("expected Environment production, got %q", cfg.Environment)
 	}
 }
 
@@ -117,9 +118,6 @@ func TestLoadMicroserviceEnvs(t *testing.T) {
 		t.Fatalf("Load with microservice envs failed: %v", err)
 	}
 
-	if cfg.ServiceName != "cas-service" {
-		t.Errorf("expected ServiceName 'cas-service', got %s", cfg.ServiceName)
-	}
 	if cfg.HTTP.Port != 8088 {
 		t.Errorf("expected HTTP Port 8088, got %d", cfg.HTTP.Port)
 	}
@@ -226,9 +224,6 @@ func TestLoadVaultProductionFormat(t *testing.T) {
 	if cfg.Vault.EncryptionPath != "secret/data/enc" {
 		t.Errorf("expected Vault enc path 'secret/data/enc', got %s", cfg.Vault.EncryptionPath)
 	}
-	if cfg.ServiceName != "cas-prod-service" {
-		t.Errorf("expected ServiceName 'cas-prod-service', got %s", cfg.ServiceName)
-	}
 	if cfg.HTTP.Port != 8090 {
 		t.Errorf("expected HTTP Port 8090, got %d", cfg.HTTP.Port)
 	}
@@ -304,9 +299,6 @@ func TestLoadVaultNestedFormat(t *testing.T) {
 		t.Fatalf("Load from nested Vault failed: %v", err)
 	}
 
-	if cfg.ServiceName != "nested-json-service" {
-		t.Errorf("expected ServiceName 'nested-json-service', got %s", cfg.ServiceName)
-	}
 	if cfg.HTTP.Port != 9000 {
 		t.Errorf("expected HTTP Port 9000, got %d", cfg.HTTP.Port)
 	}
@@ -444,3 +436,54 @@ func TestSuperapCardsMSCompatibility(t *testing.T) {
 		t.Errorf("expected cardsEnv.MastercardDB from fallback, got %s", cardsEnv.MastercardDB)
 	}
 }
+
+func TestSharedProductionSecretWithoutServiceName(t *testing.T) {
+	// A single shared Vault secret containing database, redis, and auth secrets used by multiple microservices
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/v1/secret/data/shared-banking-cluster" {
+			json.NewEncoder(w).Encode(map[string]any{
+				"data": map[string]any{
+					"data": map[string]any{
+						// Note: NO SERVICE_NAME or serviceName present!
+						"HTTP_PORT":              "8080",
+						"ENVIRONMENT":            "production",
+						"MONGODB_URL":            "mongodb://shared-mongo.internal:27017",
+						"MONGODB_DBNAME":         "shared_db",
+						"POSTGRES_DATABASE_HOST": "shared-postgres.internal",
+						"POSTGRES_DATABASE_PORT": "5432",
+						"POSTGRES_DATABASE_USER": "shared_pg_user",
+						"CAS_DB":                 "shared_service_db",
+						"REDIS_HOST":             "shared-redis:6379",
+						"_JWTSECRET":             "shared-cluster-jwt-secret-1234567890",
+						"PWDSecretKey":           "32-byte-secret-key-123456789012",
+						"PWDiv":                  "12-byte-iv-12",
+					},
+				},
+			})
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer server.Close()
+
+	t.Setenv("VAULT_ADDR", server.URL)
+	t.Setenv("VAULT_TOKEN", "shared-token")
+	t.Setenv("VAULT_PATH", "secret/data/shared-banking-cluster")
+	t.Setenv("VAULT_ENCRYPTION_PATH", "")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load shared Vault secret failed: %v", err)
+	}
+
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Validate failed for shared secret without ServiceName: %v", err)
+	}
+
+	// Service name is a compile-time binary property, not a Vault config property
+	if version.Current().ServiceName != "go-bootstrap" {
+		t.Errorf("expected version.Current().ServiceName 'go-bootstrap', got %s", version.Current().ServiceName)
+	}
+}
+
