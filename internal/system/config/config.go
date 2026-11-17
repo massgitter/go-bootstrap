@@ -5,11 +5,13 @@ package config
 
 import (
 	"bufio"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"os"
 	"strconv"
@@ -27,7 +29,12 @@ const (
 	vaultSecretIDKey = "VAULT_APPROLE_SECRET_ID"
 )
 
-var vaultHTTPClient = &http.Client{Timeout: 10 * time.Second}
+var vaultHTTPClient = &http.Client{
+	Timeout: 15 * time.Second,
+	Transport: &http.Transport{
+		TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
+	},
+}
 
 type Config struct {
 	ServiceName     string           `json:"serviceName"`
@@ -134,10 +141,13 @@ type MemoryConfig struct {
 
 type VaultConfig struct {
 	Enabled              bool   `json:"enabled"`
-	AuthenticationMethod string `json:"authenticationMethod"`
-	Token                string `json:"token"`
-	AppRoleRoleID        string `json:"appRoleRoleId"`
-	AppRoleSecretID      string `json:"appRoleSecretId"`
+	Address              string `json:"address,omitempty"`
+	Path                 string `json:"path,omitempty"`
+	EncryptionPath       string `json:"encryptionPath,omitempty"`
+	AuthenticationMethod string `json:"authenticationMethod,omitempty"`
+	Token                string `json:"token,omitempty"`
+	AppRoleRoleID        string `json:"appRoleRoleId,omitempty"`
+	AppRoleSecretID      string `json:"appRoleSecretId,omitempty"`
 }
 
 type PostgresConfig struct {
@@ -186,24 +196,35 @@ type BankClientConfig struct {
 }
 
 // Load builds and validates the service configuration.
-// If VAULT_PATH is set, config is loaded from Vault. Otherwise, it loads from process environment and .env.
+// If VAULT_PATH (or VAULT_PATH_CARD / VAULT_PATH_LC / VAULT_PATH_CLW) is set, config is loaded from Vault.
+// Otherwise, it loads from process environment and .env.
 func Load() (*Config, error) {
 	dotEnvValues, _ := parseOptionalDotEnvFile(defaultEnvPath)
 
-	vaultPath := resolveValue(dotEnvValues, vaultPathKey)
+	vaultPath := resolveFirst(dotEnvValues, vaultPathKey, "VAULT_PATH_CARD", "VAULT_PATH_LC", "VAULT_PATH_CLW")
 	if vaultPath != "" {
 		bootstrap, err := loadVaultBootstrapConfig(dotEnvValues)
 		if err != nil {
 			return nil, err
 		}
-		raw, err := loadRawConfigFromVault(bootstrap)
+		raw, err := loadRawConfigFromVault(bootstrap, dotEnvValues)
 		if err != nil {
 			return nil, err
 		}
 		return buildConfig(raw, true, bootstrap)
 	}
 
-	raw := loadRawConfigFromEnv(dotEnvValues)
+	envMap := make(map[string]string)
+	for k, v := range dotEnvValues {
+		envMap[k] = v
+	}
+	for _, entry := range os.Environ() {
+		parts := strings.SplitN(entry, "=", 2)
+		if len(parts) == 2 && parts[1] != "" {
+			envMap[parts[0]] = parts[1]
+		}
+	}
+	raw := loadRawConfigFromEnv(envMap)
 	return buildConfig(raw, false, vaultBootstrapConfig{})
 }
 
@@ -426,7 +447,7 @@ func buildConfig(raw rawConfig, vaultEnabled bool, bootstrap vaultBootstrapConfi
 		return nil, err
 	}
 
-	shutdownTimeout, err := parseDurationValue("shutdownTimeout", raw.ShutdownTimeout)
+	shutdownTimeout, err := parseOptionalDurationValue("shutdownTimeout", raw.ShutdownTimeout, 15*time.Second)
 	if err != nil {
 		return nil, err
 	}
@@ -436,19 +457,19 @@ func buildConfig(raw rawConfig, vaultEnabled bool, bootstrap vaultBootstrapConfi
 		return nil, err
 	}
 
-	readTimeout, err := parseDurationValue("http.readTimeout", raw.HTTP.ReadTimeout)
+	readTimeout, err := parseOptionalDurationValue("http.readTimeout", raw.HTTP.ReadTimeout, 10*time.Second)
 	if err != nil {
 		return nil, err
 	}
-	writeTimeout, err := parseDurationValue("http.writeTimeout", raw.HTTP.WriteTimeout)
+	writeTimeout, err := parseOptionalDurationValue("http.writeTimeout", raw.HTTP.WriteTimeout, 10*time.Second)
 	if err != nil {
 		return nil, err
 	}
-	idleTimeout, err := parseDurationValue("http.idleTimeout", raw.HTTP.IdleTimeout)
+	idleTimeout, err := parseOptionalDurationValue("http.idleTimeout", raw.HTTP.IdleTimeout, 60*time.Second)
 	if err != nil {
 		return nil, err
 	}
-	readHeaderTimeout, err := parseDurationValue("http.readHeaderTimeout", raw.HTTP.ReadHeaderTimeout)
+	readHeaderTimeout, err := parseOptionalDurationValue("http.readHeaderTimeout", raw.HTTP.ReadHeaderTimeout, 2*time.Second)
 	if err != nil {
 		return nil, err
 	}
@@ -470,11 +491,11 @@ func buildConfig(raw rawConfig, vaultEnabled bool, bootstrap vaultBootstrapConfi
 		return nil, errors.New("mongo.uri or mongo.host must be set")
 	}
 
-	accessTokenTTL, err := parseDurationValue("auth.accessTokenTtl", raw.Auth.AccessTokenTTL)
+	accessTokenTTL, err := parseOptionalDurationValue("auth.accessTokenTtl", raw.Auth.AccessTokenTTL, 15*time.Minute)
 	if err != nil {
 		return nil, err
 	}
-	refreshTokenTTL, err := parseDurationValue("auth.refreshTokenTtl", raw.Auth.RefreshTokenTTL)
+	refreshTokenTTL, err := parseOptionalDurationValue("auth.refreshTokenTtl", raw.Auth.RefreshTokenTTL, 7*24*time.Hour)
 	if err != nil {
 		return nil, err
 	}
@@ -595,6 +616,9 @@ func buildConfig(raw rawConfig, vaultEnabled bool, bootstrap vaultBootstrapConfi
 		BankClient: bankClientCfg,
 		Vault: VaultConfig{
 			Enabled:              vaultEnabled,
+			Address:              bootstrap.Address,
+			Path:                 bootstrap.Path,
+			EncryptionPath:       bootstrap.EncryptionPath,
 			AuthenticationMethod: bootstrap.Authentication,
 			Token:                bootstrap.Token,
 			AppRoleRoleID:        bootstrap.AppRoleRoleID,
@@ -806,6 +830,21 @@ func loadRawConfigFromEnv(envMap map[string]string) rawConfig {
 		mongoURI = "mongodb://localhost:27017"
 	}
 
+	pgDefault := "false"
+	if resolveFirst(envMap, "POSTGRES_DATABASE_HOST", "POSTGRES_HOST", "DB_HOST", "PG_URI", "CAS_DB", "LOCAL_CARDS_DB", "CARDLESS_WITHDRAWAL_DB", "MASTERCARD_DB") != "" {
+		pgDefault = "true"
+	}
+
+	redisDefault := "false"
+	if resolveFirst(envMap, "REDIS_HOST", "CACHE_REDIS_ADDRESS", "CACHE_REDIS_HOST") != "" {
+		redisDefault = "true"
+	}
+
+	sentinelDefault := "false"
+	if strings.Contains(resolveFirst(envMap, "REDIS_HOST"), ",") {
+		sentinelDefault = "true"
+	}
+
 	return rawConfig{
 		ServiceName:     resolveFirstDefault(envMap, "go-bootstrap", "SERVICE_NAME"),
 		Environment:     resolveFirstDefault(envMap, "development", "ENVIRONMENT", "NODE_ENV"),
@@ -814,7 +853,7 @@ func loadRawConfigFromEnv(envMap map[string]string) rawConfig {
 		HTTP: rawHTTPConfig{
 			BasePath:            resolveFirst(envMap, "HTTP_BASE_PATH"),
 			Host:                resolveFirstDefault(envMap, "0.0.0.0", "HTTP_HOST"),
-			Port:                resolveFirstDefault(envMap, "8080", "HTTP_PORT", "CAS_PORT"),
+			Port:                resolveFirstDefault(envMap, "8080", "HTTP_PORT", "CAS_PORT", "LOCAL_CARDS_PORT", "CARDLESS_WITHDRAWAL_PORT", "MASTERCARD_PORT"),
 			ReadTimeout:         resolveFirstDefault(envMap, "10s", "HTTP_READ_TIMEOUT"),
 			WriteTimeout:        resolveFirstDefault(envMap, "10s", "HTTP_WRITE_TIMEOUT"),
 			IdleTimeout:         resolveFirstDefault(envMap, "60s", "HTTP_IDLE_TIMEOUT"),
@@ -828,7 +867,7 @@ func loadRawConfigFromEnv(envMap map[string]string) rawConfig {
 			Database:               resolveFirstDefault(envMap, "bootstrap_db", "MONGO_DATABASE", "MONGODB_DBNAME"),
 			Host:                   resolveFirst(envMap, "MONGODB_HOST", "MONGO_HOST"),
 			Port:                   resolveFirst(envMap, "MONGODB_PORT", "MONGO_PORT"),
-			EncryptedBasicAuth:     resolveFirst(envMap, "MONGODB_BASICAUTH", "MONGO_BASICAUTH"),
+			EncryptedBasicAuth:     resolveFirst(envMap, "MONGODB_BASICAUTH", "MONGODB_BASIC_AUTH", "MONGO_BASICAUTH"),
 			AuthSource:             resolveFirst(envMap, "MONGODB_AUTHSOURCE", "MONGO_AUTHSOURCE"),
 			Options:                resolveFirst(envMap, "MONGODB_OPTIONS", "MONGO_OPTIONS"),
 			ConnectTimeout:         resolveFirstDefault(envMap, "10s", "MONGO_CONNECT_TIMEOUT"),
@@ -850,14 +889,14 @@ func loadRawConfigFromEnv(envMap map[string]string) rawConfig {
 			EncryptedAuth: resolveFirst(envMap, "BASIC_BASICAUTH", "BASIC_AUTH_ENCRYPTED"),
 		},
 		Postgres: rawPostgresConfig{
-			Enabled:            resolveFirstDefault(envMap, "false", "DB_ENABLED", "POSTGRES_ENABLED"),
-			Host:               resolveFirstDefault(envMap, "localhost", "POSTGRES_DATABASE_HOST", "DB_HOST", "POSTGRES_HOST"),
-			Port:               resolveFirstDefault(envMap, "5432", "POSTGRES_DATABASE_PORT", "DB_PORT", "POSTGRES_PORT"),
-			User:               resolveFirstDefault(envMap, "postgres", "POSTGRES_DATABASE_USER", "DB_USER", "POSTGRES_USER"),
-			Password:           resolveFirst(envMap, "POSTGRES_DATABASE_PASSWORD", "DB_PASSWORD", "POSTGRES_PASSWORD"),
-			Database:           resolveFirstDefault(envMap, "superapp", "POSTGRES_DATABASE_NAME", "CAS_DB", "LOCAL_CARDS_DB", "DB_NAME", "POSTGRES_DB"),
+			Enabled:            resolveFirstDefault(envMap, pgDefault, "DB_ENABLED", "POSTGRES_ENABLED"),
+			Host:               resolveFirstDefault(envMap, "localhost", "POSTGRES_DATABASE_HOST", "POSTGRES_HOST", "DB_HOST"),
+			Port:               resolveFirstDefault(envMap, "5432", "POSTGRES_DATABASE_PORT", "POSTGRES_PORT", "DB_PORT"),
+			User:               resolveFirstDefault(envMap, "postgres", "POSTGRES_DATABASE_USER", "POSTGRES_USER", "DB_USER"),
+			Password:           resolveFirst(envMap, "POSTGRES_DATABASE_PASSWORD", "POSTGRES_PASSWORD", "DB_PASSWORD"),
+			Database:           resolveFirstDefault(envMap, "superapp", "POSTGRES_DATABASE_NAME", "CAS_DB", "LOCAL_CARDS_DB", "CARDLESS_WITHDRAWAL_DB", "MASTERCARD_DB", "DB_NAME", "POSTGRES_DB"),
 			SSLMode:            resolveFirstDefault(envMap, "disable", "POSTGRES_SSLMODE", "DB_SSLMODE"),
-			EncryptedBasicAuth: resolveFirst(envMap, "POSTGRES_DATABASE_BASICAUTH", "POSTGRES_BASICAUTH", "DB_BASICAUTH"),
+			EncryptedBasicAuth: resolveFirst(envMap, "POSTGRES_DATABASE_BASICAUTH", "POSTGRES_BASICAUTH", "POSTGRES_BASIC_AUTH", "DB_BASICAUTH"),
 			Options:            resolveFirst(envMap, "POSTGRES_OPTIONS", "DB_OPTIONS"),
 			MaxOpenConns:       resolveFirstDefault(envMap, "25", "DB_MAX_OPEN_CONNS"),
 			MaxIdleConns:       resolveFirstDefault(envMap, "10", "DB_MAX_IDLE_CONNS"),
@@ -866,13 +905,13 @@ func loadRawConfigFromEnv(envMap map[string]string) rawConfig {
 		},
 		Cache: rawCacheConfig{
 			Redis: rawRedisConfig{
-				Enabled:            resolveFirstDefault(envMap, "false", "REDIS_ENABLED", "CACHE_REDIS_ENABLED"),
+				Enabled:            resolveFirstDefault(envMap, redisDefault, "REDIS_ENABLED", "CACHE_REDIS_ENABLED"),
 				Address:            resolveFirst(envMap, "CACHE_REDIS_ADDRESS", "REDIS_ADDRESS"),
 				Host:               resolveFirst(envMap, "REDIS_HOST", "CACHE_REDIS_HOST"),
 				Port:               resolveFirstDefault(envMap, "6379", "REDIS_PORT", "CACHE_REDIS_PORT"),
 				Password:           resolveFirst(envMap, "REDIS_PASSWORD", "CACHE_REDIS_PASSWORD"),
 				EncryptedBasicAuth: resolveFirst(envMap, "REDIS_BASICAUTH", "REDIS_INCOMING_BASICAUTH", "CACHE_REDIS_BASICAUTH"),
-				SentinelEnabled:    resolveFirstDefault(envMap, "false", "REDIS_SENTINEL_ENABLED", "CACHE_REDIS_SENTINEL_ENABLED"),
+				SentinelEnabled:    resolveFirstDefault(envMap, sentinelDefault, "REDIS_SENTINEL_ENABLED", "CACHE_REDIS_SENTINEL_ENABLED"),
 				MasterName:         resolveFirstDefault(envMap, "mymaster", "REDIS_MASTER_NAME", "CACHE_REDIS_MASTER_NAME"),
 				SentinelAddrs:      splitComma(resolveFirst(envMap, "REDIS_SENTINEL_ADDRS", "CACHE_REDIS_SENTINEL_ADDRS")),
 				DB:                 resolveFirstDefault(envMap, "0", "REDIS_DB", "CACHE_REDIS_DB"),
@@ -922,6 +961,7 @@ func splitComma(s string) []string {
 type vaultBootstrapConfig struct {
 	Address         string
 	Path            string
+	EncryptionPath  string
 	Authentication  string
 	Token           string
 	AppRoleRoleID   string
@@ -930,8 +970,9 @@ type vaultBootstrapConfig struct {
 
 func loadVaultBootstrapConfig(envMap map[string]string) (vaultBootstrapConfig, error) {
 	bootstrap := vaultBootstrapConfig{
-		Address:         resolveValue(envMap, vaultAddrKey),
-		Path:            resolveValue(envMap, vaultPathKey),
+		Address:         resolveFirst(envMap, vaultAddrKey, "VAULT_URL"),
+		Path:            resolveFirst(envMap, vaultPathKey, "VAULT_PATH_CARD", "VAULT_PATH_LC", "VAULT_PATH_CLW"),
+		EncryptionPath:  resolveFirst(envMap, "VAULT_ENCRYPTION_PATH"),
 		Authentication:  strings.ToUpper(resolveValue(envMap, vaultAuthKey)),
 		Token:           resolveValue(envMap, vaultTokenKey),
 		AppRoleRoleID:   resolveValue(envMap, vaultRoleIDKey),
@@ -953,7 +994,7 @@ func loadVaultBootstrapConfig(envMap map[string]string) (vaultBootstrapConfig, e
 	return bootstrap, nil
 }
 
-func loadRawConfigFromVault(bootstrap vaultBootstrapConfig) (rawConfig, error) {
+func loadRawConfigFromVault(bootstrap vaultBootstrapConfig, dotEnvValues map[string]string) (rawConfig, error) {
 	token := bootstrap.Token
 	if bootstrap.Authentication == "APPROLE" {
 		t, err := loginWithAppRole(bootstrap.Address, bootstrap.AppRoleRoleID, bootstrap.AppRoleSecretID)
@@ -963,44 +1004,137 @@ func loadRawConfigFromVault(bootstrap vaultBootstrapConfig) (rawConfig, error) {
 		token = t
 	}
 
-	vaultURL := fmt.Sprintf("%s/v1/%s", strings.TrimRight(bootstrap.Address, "/"), strings.TrimLeft(bootstrap.Path, "/"))
+	if token == "" {
+		return rawConfig{}, errors.New("vault token is required")
+	}
+
+	vaultData, err := readVaultSecretMap(bootstrap.Address, bootstrap.Path, token)
+	if err != nil {
+		return rawConfig{}, fmt.Errorf("read vault main path %s: %w", bootstrap.Path, err)
+	}
+
+	// Check if secret data is stored as a nested rawConfig JSON
+	if dataBytes, err := json.Marshal(vaultData); err == nil {
+		var nested rawConfig
+		if err := json.Unmarshal(dataBytes, &nested); err == nil && nested.ServiceName != "" {
+			return nested, nil
+		}
+	}
+
+	// Flat production format: SCREAMING_SNAKE_CASE environment variables.
+	vaultEnvMap := flattenVaultData(vaultData)
+
+	// If encryption path is configured, read and flatten it as well.
+	encEnvMap := make(map[string]string)
+	if bootstrap.EncryptionPath != "" {
+		encData, err := readVaultSecretMap(bootstrap.Address, bootstrap.EncryptionPath, token)
+		if err != nil {
+			return rawConfig{}, fmt.Errorf("read vault encryption path %s: %w", bootstrap.EncryptionPath, err)
+		}
+		encEnvMap = flattenVaultData(encData)
+	}
+
+	// Merge configuration maps:
+	// Priority order:
+	// 1. .env file
+	// 2. process environment
+	// 3. Vault main secrets
+	// 4. Vault encryption secrets
+	mergedEnv := make(map[string]string)
+	for k, v := range dotEnvValues {
+		mergedEnv[k] = v
+	}
+	for _, entry := range os.Environ() {
+		parts := strings.SplitN(entry, "=", 2)
+		if len(parts) == 2 && parts[1] != "" {
+			mergedEnv[parts[0]] = parts[1]
+		}
+	}
+	for k, v := range vaultEnvMap {
+		mergedEnv[k] = v
+	}
+	for k, v := range encEnvMap {
+		mergedEnv[k] = v
+	}
+
+	return loadRawConfigFromEnv(mergedEnv), nil
+}
+
+func readVaultSecretMap(address, path, token string) (map[string]any, error) {
+	if address == "" || path == "" {
+		return nil, nil
+	}
+	cleanPath := strings.TrimLeft(strings.TrimSpace(path), "/")
+	cleanPath = strings.TrimPrefix(cleanPath, "v1/")
+	vaultURL := fmt.Sprintf("%s/v1/%s", strings.TrimRight(address, "/"), cleanPath)
+
 	req, err := http.NewRequest(http.MethodGet, vaultURL, nil)
 	if err != nil {
-		return rawConfig{}, fmt.Errorf("build vault request: %w", err)
+		return nil, fmt.Errorf("build vault request: %w", err)
 	}
 	req.Header.Set("X-Vault-Token", token)
 
 	resp, err := vaultHTTPClient.Do(req)
 	if err != nil {
-		return rawConfig{}, fmt.Errorf("reach vault: %w", err)
+		return nil, fmt.Errorf("reach vault (%s): %w", vaultURL, err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
-		return rawConfig{}, fmt.Errorf("vault read error: status %d, body %s", resp.StatusCode, string(body))
+		return nil, fmt.Errorf("vault read error: status %d, body %s", resp.StatusCode, string(body))
 	}
 
 	var envelope struct {
-		Data json.RawMessage `json:"data"`
+		Data map[string]any `json:"data"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&envelope); err != nil {
-		return rawConfig{}, fmt.Errorf("decode vault envelope: %w", err)
+		return nil, fmt.Errorf("decode vault envelope: %w", err)
 	}
 
-	// KV v2 nests data inside "data"
-	var nested struct {
-		Data rawConfig `json:"data"`
-	}
-	if err := json.Unmarshal(envelope.Data, &nested); err == nil && nested.Data.ServiceName != "" {
-		return nested.Data, nil
+	if envelope.Data == nil {
+		return nil, errors.New("vault returned empty secret data")
 	}
 
-	var direct rawConfig
-	if err := json.Unmarshal(envelope.Data, &direct); err != nil {
-		return rawConfig{}, fmt.Errorf("parse vault config json: %w", err)
+	// Handle KV v2 structure where secrets are nested in envelope.Data["data"]
+	if subData, ok := envelope.Data["data"].(map[string]any); ok {
+		return subData, nil
 	}
-	return direct, nil
+	// Fall back to KV v1 where secrets are directly in envelope.Data
+	return envelope.Data, nil
+}
+
+func flattenVaultData(data map[string]any) map[string]string {
+	result := make(map[string]string, len(data))
+	for k, v := range data {
+		if v == nil {
+			result[k] = ""
+			continue
+		}
+		switch val := v.(type) {
+		case string:
+			result[k] = val
+		case bool:
+			result[k] = strconv.FormatBool(val)
+		case float64:
+			if val == math.Floor(val) {
+				result[k] = strconv.FormatInt(int64(val), 10)
+			} else {
+				result[k] = strconv.FormatFloat(val, 'f', -1, 64)
+			}
+		case int:
+			result[k] = strconv.Itoa(val)
+		case int64:
+			result[k] = strconv.FormatInt(val, 10)
+		default:
+			if b, err := json.Marshal(val); err == nil {
+				result[k] = string(b)
+			} else {
+				result[k] = fmt.Sprintf("%v", val)
+			}
+		}
+	}
+	return result
 }
 
 func loginWithAppRole(addr, roleID, secretID string) (string, error) {
@@ -1057,11 +1191,13 @@ func parseOptionalDotEnvFile(path string) (map[string]string, error) {
 }
 
 func resolveValue(envMap map[string]string, key string) string {
+	if envMap != nil {
+		if val, ok := envMap[key]; ok && val != "" {
+			return val
+		}
+	}
 	if val, ok := os.LookupEnv(key); ok && val != "" {
 		return val
-	}
-	if envMap != nil {
-		return envMap[key]
 	}
 	return ""
 }

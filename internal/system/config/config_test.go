@@ -1,6 +1,9 @@
 package config
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"testing"
 	"time"
@@ -152,5 +155,162 @@ func TestLoadMicroserviceEnvs(t *testing.T) {
 	}
 	if cfg.Crypto.PWDSecretKey != "my32bytesecretkey01234567890123" || cfg.Crypto.PWDiv != "my12byteiv12" {
 		t.Errorf("expected Crypto vault keys, got %+v", cfg.Crypto)
+	}
+}
+
+func TestLoadVaultProductionFormat(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token := r.Header.Get("X-Vault-Token")
+		if token != "mock-vault-token" {
+			w.WriteHeader(http.StatusForbidden)
+			w.Write([]byte(`{"errors":["permission denied"]}`))
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/secret/data/cas":
+			json.NewEncoder(w).Encode(map[string]any{
+				"data": map[string]any{
+					"data": map[string]any{
+						"SERVICE_NAME":           "cas-prod-service",
+						"CAS_PORT":               8090,
+						"MONGODB_URL":            "mongodb://mongo.bank.internal:27017",
+						"CAS_DB":                 "cas_prod_db",
+						"POSTGRES_DATABASE_HOST": "postgres.bank.internal",
+						"POSTGRES_DATABASE_PORT": 5432,
+						"REDIS_HOST":             "sentinel-1.bank.internal,sentinel-2.bank.internal",
+						"REDIS_PORT":             26379,
+						"BASIC_BASICAUTH":        "auth-cipher.auth-tag",
+						"_JWTSECRET":             "prod-jwt-secret-key-0123456789",
+						"PWDSecretKey":           "pwd-secret-32-byte-key-12345678",
+						"PWDiv":                  "pwd-iv-12-byte",
+					},
+				},
+			})
+		case "/v1/secret/data/enc":
+			json.NewEncoder(w).Encode(map[string]any{
+				"data": map[string]any{
+					"data": map[string]any{
+						"SERVER_PRIVATE_KEY": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+						"SERVER_PUBLIC_KEY":  "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+					},
+				},
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			w.Write([]byte(`{"errors":["not found"]}`))
+		}
+	}))
+	defer server.Close()
+
+	t.Setenv("VAULT_ADDR", server.URL)
+	t.Setenv("VAULT_TOKEN", "mock-vault-token")
+	t.Setenv("VAULT_PATH_CARD", "secret/data/cas")
+	t.Setenv("VAULT_ENCRYPTION_PATH", "secret/data/enc")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load from mock production Vault failed: %v", err)
+	}
+
+	if !cfg.Vault.Enabled {
+		t.Errorf("expected cfg.Vault.Enabled to be true")
+	}
+	if cfg.Vault.Address != server.URL {
+		t.Errorf("expected Vault address %s, got %s", server.URL, cfg.Vault.Address)
+	}
+	if cfg.Vault.Path != "secret/data/cas" {
+		t.Errorf("expected Vault path 'secret/data/cas', got %s", cfg.Vault.Path)
+	}
+	if cfg.Vault.EncryptionPath != "secret/data/enc" {
+		t.Errorf("expected Vault enc path 'secret/data/enc', got %s", cfg.Vault.EncryptionPath)
+	}
+	if cfg.ServiceName != "cas-prod-service" {
+		t.Errorf("expected ServiceName 'cas-prod-service', got %s", cfg.ServiceName)
+	}
+	if cfg.HTTP.Port != 8090 {
+		t.Errorf("expected HTTP Port 8090, got %d", cfg.HTTP.Port)
+	}
+	if cfg.Mongo.URI != "mongodb://mongo.bank.internal:27017" {
+		t.Errorf("expected Mongo URI, got %s", cfg.Mongo.URI)
+	}
+	if !cfg.Postgres.Enabled {
+		t.Errorf("expected Postgres to be auto-enabled by presence of host")
+	}
+	if cfg.Postgres.Host != "postgres.bank.internal" {
+		t.Errorf("expected Postgres host 'postgres.bank.internal', got %s", cfg.Postgres.Host)
+	}
+	if cfg.Postgres.Database != "cas_prod_db" {
+		t.Errorf("expected Postgres db 'cas_prod_db', got %s", cfg.Postgres.Database)
+	}
+	if !cfg.Cache.Redis.Enabled {
+		t.Errorf("expected Redis to be auto-enabled")
+	}
+	if !cfg.Cache.Redis.SentinelEnabled {
+		t.Errorf("expected Redis SentinelEnabled to be auto-detected from comma-separated host")
+	}
+	if cfg.Crypto.ServerPrivateKeyHex != "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" {
+		t.Errorf("expected ServerPrivateKeyHex from enc path, got %s", cfg.Crypto.ServerPrivateKeyHex)
+	}
+	if cfg.Crypto.ServerPublicKeyHex != "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210" {
+		t.Errorf("expected ServerPublicKeyHex from enc path, got %s", cfg.Crypto.ServerPublicKeyHex)
+	}
+	if cfg.Crypto.PWDSecretKey != "pwd-secret-32-byte-key-12345678" {
+		t.Errorf("expected PWDSecretKey, got %s", cfg.Crypto.PWDSecretKey)
+	}
+	if cfg.Auth.JWTSecret != "prod-jwt-secret-key-0123456789" {
+		t.Errorf("expected JWTSecret, got %s", cfg.Auth.JWTSecret)
+	}
+}
+
+func TestLoadVaultNestedFormat(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{
+			"data": map[string]any{
+				"data": map[string]any{
+					"serviceName":     "nested-json-service",
+					"environment":     "production",
+					"shutdownTimeout": "15s",
+					"log": map[string]any{
+						"level":  "info",
+						"format": "json",
+					},
+					"http": map[string]any{
+						"port": 9000,
+						"host": "0.0.0.0",
+					},
+					"mongo": map[string]any{
+						"uri":      "mongodb://nested-mongo:27017",
+						"database": "nested_db",
+					},
+					"auth": map[string]any{
+						"jwtSecret": "nested-secret-01234567890123456789",
+					},
+				},
+			},
+		})
+	}))
+	defer server.Close()
+
+	t.Setenv("VAULT_ADDR", server.URL)
+	t.Setenv("VAULT_TOKEN", "mock-nested-token")
+	t.Setenv("VAULT_PATH", "secret/data/modern")
+	t.Setenv("VAULT_ENCRYPTION_PATH", "")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load from nested Vault failed: %v", err)
+	}
+
+	if cfg.ServiceName != "nested-json-service" {
+		t.Errorf("expected ServiceName 'nested-json-service', got %s", cfg.ServiceName)
+	}
+	if cfg.HTTP.Port != 9000 {
+		t.Errorf("expected HTTP Port 9000, got %d", cfg.HTTP.Port)
+	}
+	if cfg.Mongo.Database != "nested_db" {
+		t.Errorf("expected Mongo db 'nested_db', got %s", cfg.Mongo.Database)
 	}
 }
