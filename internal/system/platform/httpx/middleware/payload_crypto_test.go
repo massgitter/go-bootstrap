@@ -158,4 +158,3 @@ func TestRedisKeyProvider(t *testing.T) {
 		t.Fatal("expected error on empty key, got nil")
 	}
 }
-

@@ -17,8 +17,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/go-viper/mapstructure/v2"
 )
 
 const (
@@ -39,52 +37,18 @@ var vaultHTTPClient = &http.Client{
 }
 
 type Config struct {
-	Environment     Environment       `json:"environment"`
-	LogLevel        slog.Level        `json:"logLevel"`
-	ShutdownTimeout time.Duration     `json:"shutdownTimeout"`
-	HTTP            HTTPConfig        `json:"http"`
-	Mongo           MongoConfig       `json:"mongo"`
-	Postgres        PostgresConfig    `json:"postgres"`
-	Auth            AuthConfig        `json:"auth"`
-	BasicAuth       BasicAuthConfig   `json:"basicAuth"`
-	Cache           CacheConfig       `json:"cache"`
-	Crypto          CryptoConfig      `json:"crypto"`
-	BankClient      BankClientConfig  `json:"bankClient"`
-	Vault           VaultConfig       `json:"vault"`
-	Custom          map[string]string `json:"custom,omitempty"`
-}
-
-// Get returns the custom/Vault secret value for key, or empty string if not found.
-func (c *Config) Get(key string) string {
-	if c.Custom != nil {
-		return c.Custom[key]
-	}
-	return ""
-}
-
-// GetDefault returns the custom/Vault secret value for key, or defaultValue if empty.
-func (c *Config) GetDefault(key, defaultValue string) string {
-	val := c.Get(key)
-	if val == "" {
-		return defaultValue
-	}
-	return val
-}
-
-// Bind maps all loaded configuration and Vault secrets into a target struct using mapstructure tags.
-// Supports WeaklyTypedInput so string representations of numbers, booleans, and floats convert properly.
-func (c *Config) Bind(target any) error {
-	decoderConfig := &mapstructure.DecoderConfig{
-		Metadata:         nil,
-		Result:           target,
-		WeaklyTypedInput: true,
-		TagName:          "mapstructure",
-	}
-	decoder, err := mapstructure.NewDecoder(decoderConfig)
-	if err != nil {
-		return fmt.Errorf("create mapstructure decoder: %w", err)
-	}
-	return decoder.Decode(c.Custom)
+	Environment     Environment      `json:"environment"`
+	LogLevel        slog.Level       `json:"logLevel"`
+	ShutdownTimeout time.Duration    `json:"shutdownTimeout"`
+	HTTP            HTTPConfig       `json:"http"`
+	Mongo           MongoConfig      `json:"mongo"`
+	Postgres        PostgresConfig   `json:"postgres"`
+	Auth            AuthConfig       `json:"auth"`
+	BasicAuth       BasicAuthConfig  `json:"basicAuth"`
+	Cache           CacheConfig      `json:"cache"`
+	Crypto          CryptoConfig     `json:"crypto"`
+	BankClient      BankClientConfig `json:"bankClient"`
+	Vault           VaultConfig      `json:"vault"`
 }
 
 type BasicAuthConfig struct {
@@ -244,11 +208,11 @@ func Load() (*Config, error) {
 		if err != nil {
 			return nil, err
 		}
-		raw, mergedEnv, err := loadRawConfigFromVault(bootstrap, dotEnvValues)
+		raw, err := loadRawConfigFromVault(bootstrap, dotEnvValues)
 		if err != nil {
 			return nil, err
 		}
-		return buildConfig(raw, true, bootstrap, mergedEnv)
+		return buildConfig(raw, true, bootstrap)
 	}
 
 	envMap := make(map[string]string)
@@ -263,7 +227,7 @@ func Load() (*Config, error) {
 	}
 	normalizeCardsMSAliases(envMap)
 	raw := loadRawConfigFromEnv(envMap)
-	return buildConfig(raw, false, vaultBootstrapConfig{}, envMap)
+	return buildConfig(raw, false, vaultBootstrapConfig{})
 }
 
 func (c Config) Validate() error {
@@ -467,7 +431,7 @@ type rawMemoryConfig struct {
 	MaxEntries any    `json:"maxEntries"`
 }
 
-func buildConfig(raw rawConfig, vaultEnabled bool, bootstrap vaultBootstrapConfig, customEnv map[string]string) (*Config, error) {
+func buildConfig(raw rawConfig, vaultEnabled bool, bootstrap vaultBootstrapConfig) (*Config, error) {
 	environment, err := ParseEnvironment(raw.Environment)
 	if err != nil {
 		return nil, fmt.Errorf("parse environment: %w", err)
@@ -649,7 +613,6 @@ func buildConfig(raw rawConfig, vaultEnabled bool, bootstrap vaultBootstrapConfi
 			AppRoleRoleID:        bootstrap.AppRoleRoleID,
 			AppRoleSecretID:      bootstrap.AppRoleSecretID,
 		},
-		Custom: customEnv,
 	}
 
 	if err := cfg.Validate(); err != nil {
@@ -1076,23 +1039,23 @@ func loadVaultBootstrapConfig(envMap map[string]string) (vaultBootstrapConfig, e
 	return bootstrap, nil
 }
 
-func loadRawConfigFromVault(bootstrap vaultBootstrapConfig, dotEnvValues map[string]string) (rawConfig, map[string]string, error) {
+func loadRawConfigFromVault(bootstrap vaultBootstrapConfig, dotEnvValues map[string]string) (rawConfig, error) {
 	token := bootstrap.Token
 	if bootstrap.Authentication == "APPROLE" {
 		t, err := loginWithAppRole(bootstrap.Address, bootstrap.AppRoleRoleID, bootstrap.AppRoleSecretID)
 		if err != nil {
-			return rawConfig{}, nil, fmt.Errorf("vault approle login: %w", err)
+			return rawConfig{}, fmt.Errorf("vault approle login: %w", err)
 		}
 		token = t
 	}
 
 	if token == "" {
-		return rawConfig{}, nil, errors.New("vault token is required")
+		return rawConfig{}, errors.New("vault token is required")
 	}
 
 	vaultData, err := readVaultSecretMap(bootstrap.Address, bootstrap.Path, token)
 	if err != nil {
-		return rawConfig{}, nil, fmt.Errorf("read vault main path %s: %w", bootstrap.Path, err)
+		return rawConfig{}, fmt.Errorf("read vault main path %s: %w", bootstrap.Path, err)
 	}
 
 	// Check if secret data is stored as a nested rawConfig JSON (e.g., {"http": {...}, "mongo": {...}})
@@ -1100,17 +1063,7 @@ func loadRawConfigFromVault(bootstrap vaultBootstrapConfig, dotEnvValues map[str
 		if dataBytes, err := json.Marshal(vaultData); err == nil {
 			var nested rawConfig
 			if err := json.Unmarshal(dataBytes, &nested); err == nil {
-				mergedEnv := make(map[string]string)
-				for k, v := range dotEnvValues {
-					mergedEnv[k] = v
-				}
-				for _, entry := range os.Environ() {
-					parts := strings.SplitN(entry, "=", 2)
-					if len(parts) == 2 && parts[1] != "" {
-						mergedEnv[parts[0]] = parts[1]
-					}
-				}
-				return nested, mergedEnv, nil
+				return nested, nil
 			}
 		}
 	}
@@ -1123,7 +1076,7 @@ func loadRawConfigFromVault(bootstrap vaultBootstrapConfig, dotEnvValues map[str
 	if bootstrap.EncryptionPath != "" {
 		encData, err := readVaultSecretMap(bootstrap.Address, bootstrap.EncryptionPath, token)
 		if err != nil {
-			return rawConfig{}, nil, fmt.Errorf("read vault encryption path %s: %w", bootstrap.EncryptionPath, err)
+			return rawConfig{}, fmt.Errorf("read vault encryption path %s: %w", bootstrap.EncryptionPath, err)
 		}
 		encEnvMap = flattenVaultData(encData)
 	}
@@ -1153,7 +1106,7 @@ func loadRawConfigFromVault(bootstrap vaultBootstrapConfig, dotEnvValues map[str
 
 	normalizeCardsMSAliases(mergedEnv)
 
-	return loadRawConfigFromEnv(mergedEnv), mergedEnv, nil
+	return loadRawConfigFromEnv(mergedEnv), nil
 }
 
 func readVaultSecretMap(address, path, token string) (map[string]any, error) {

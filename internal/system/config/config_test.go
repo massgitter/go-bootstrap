@@ -178,20 +178,20 @@ func TestLoadVaultProductionFormat(t *testing.T) {
 			json.NewEncoder(w).Encode(map[string]any{
 				"data": map[string]any{
 					"data": map[string]any{
-						"SERVICE_NAME":           "cas-prod-service",
-						"CAS_PORT":               8090,
+						"SERVICE_NAME":                "cas-prod-service",
+						"CAS_PORT":                    8090,
 						"MONGODB_URL":                 "mongodb://mongo.bank.internal:27017",
 						"MONGODB_DBNAME":              "cas_prod_mongo_db",
 						"CAS_DB":                      "cas_prod_db",
 						"POSTGRES_DATABASE_HOST":      "postgres.bank.internal",
 						"POSTGRES_DATABASE_PORT":      5432,
 						"POSTGRES_DATABASE_BASICAUTH": "pgcipher.pgtag",
-						"REDIS_HOST":             "sentinel-1.bank.internal,sentinel-2.bank.internal",
-						"REDIS_PORT":             26379,
-						"BASIC_BASICAUTH":        "auth-cipher.auth-tag",
-						"_JWTSECRET":             "prod-jwt-secret-key-0123456789",
-						"PWDSecretKey":           "pwd-secret-32-byte-key-12345678",
-						"PWDiv":                  "pwd-iv-12-byte",
+						"REDIS_HOST":                  "sentinel-1.bank.internal,sentinel-2.bank.internal",
+						"REDIS_PORT":                  26379,
+						"BASIC_BASICAUTH":             "auth-cipher.auth-tag",
+						"_JWTSECRET":                  "prod-jwt-secret-key-0123456789",
+						"PWDSecretKey":                "pwd-secret-32-byte-key-12345678",
+						"PWDiv":                       "pwd-iv-12-byte",
 					},
 				},
 			})
@@ -253,12 +253,6 @@ func TestLoadVaultProductionFormat(t *testing.T) {
 	}
 	if !cfg.Cache.Redis.SentinelEnabled {
 		t.Errorf("expected Redis SentinelEnabled to be auto-detected from comma-separated host")
-	}
-	if cfg.Get("SERVER_PRIVATE_KEY") != "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" {
-		t.Errorf("expected SERVER_PRIVATE_KEY from enc path via cfg.Get(), got %s", cfg.Get("SERVER_PRIVATE_KEY"))
-	}
-	if cfg.Get("SERVER_PUBLIC_KEY") != "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210" {
-		t.Errorf("expected SERVER_PUBLIC_KEY from enc path via cfg.Get(), got %s", cfg.Get("SERVER_PUBLIC_KEY"))
 	}
 	if cfg.Crypto.PWDSecretKey != "pwd-secret-32-byte-key-12345678" {
 		t.Errorf("expected PWDSecretKey, got %s", cfg.Crypto.PWDSecretKey)
@@ -391,60 +385,6 @@ func TestSuperapCardsMSCompatibility(t *testing.T) {
 	if cfg.BankClient.BaseURL != "https://api.mastercard.com" {
 		t.Errorf("expected BankClient BaseURL from MASTERCARD_BASE_URL, got %s", cfg.BankClient.BaseURL)
 	}
-	if cfg.Get("MASTERCARD_API_KEY") != "mc-api-key-xyz123" {
-		t.Errorf("expected cfg.Get('MASTERCARD_API_KEY'), got %s", cfg.Get("MASTERCARD_API_KEY"))
-	}
-	if cfg.Get("MASTERCARD_CO_BRANDED_URL") != "https://cobranded.mastercard.com" {
-		t.Errorf("expected cfg.Get('MASTERCARD_CO_BRANDED_URL'), got %s", cfg.Get("MASTERCARD_CO_BRANDED_URL"))
-	}
-
-	// 5. Custom key accessors
-	if cfg.Get("DASHEN_SMS_URL") != "https://sms.dashen.bank/send" {
-		t.Errorf("expected cfg.Get('DASHEN_SMS_URL'), got %s", cfg.Get("DASHEN_SMS_URL"))
-	}
-	if cfg.Get("APPROVE_SECRET") != "my-approval-secret-key" {
-		t.Errorf("expected cfg.Get('APPROVE_SECRET'), got %s", cfg.Get("APPROVE_SECRET"))
-	}
-	if cfg.Get("SHEBAMILES_BASIC_AUTH") != "shebamiles-creds.tag" {
-		t.Errorf("expected normalized SHEBAMILES_BASIC_AUTH, got %s", cfg.Get("SHEBAMILES_BASIC_AUTH"))
-	}
-
-	// 6. Direct struct binding matching superap-cards-ms LoadEnvironment
-	type CardsLoadEnvironment struct {
-		CardPort                  string  `mapstructure:"CARD_PORT"`
-		PGUri                     string  `mapstructure:"PG_URI"`
-		MongoUri                  string  `mapstructure:"MONGODB_URL"`
-		MastercardBaseUrl         string  `mapstructure:"MASTERCARD_BASE_URL"`
-		MastercardApiKey          string  `mapstructure:"MASTERCARD_API_KEY"`
-		MaximumRequestCap         float64 `mapstructure:"MAXIMUM_REQUEST_CAP"`
-		IssuanceFee               float64 `mapstructure:"ISSUANCE_FEE"`
-		DashenSMSURL              string  `mapstructure:"DASHEN_SMS_URL"`
-		ApproveSecret             string  `mapstructure:"APPROVE_SECRET"`
-		ShebaMilesBasicAuth       string  `mapstructure:"SHEBAMILES_BASIC_AUTH"`
-		PostgresDatabaseBasicAuth string  `mapstructure:"POSTGRES_DATABASE_BASICAUTH"`
-		MastercardDB              string  `mapstructure:"MASTERCARD_DB"`
-	}
-
-	var cardsEnv CardsLoadEnvironment
-	if err := cfg.Bind(&cardsEnv); err != nil {
-		t.Fatalf("cfg.Bind failed: %v", err)
-	}
-
-	if cardsEnv.CardPort != "8085" {
-		t.Errorf("expected cardsEnv.CardPort '8085', got %s", cardsEnv.CardPort)
-	}
-	if cardsEnv.MaximumRequestCap != 50000.5 {
-		t.Errorf("expected cardsEnv.MaximumRequestCap 50000.5, got %f", cardsEnv.MaximumRequestCap)
-	}
-	if cardsEnv.IssuanceFee != 100.0 {
-		t.Errorf("expected cardsEnv.IssuanceFee 100.0, got %f", cardsEnv.IssuanceFee)
-	}
-	if cardsEnv.ShebaMilesBasicAuth != "shebamiles-creds.tag" {
-		t.Errorf("expected cardsEnv.ShebaMilesBasicAuth from fallback, got %s", cardsEnv.ShebaMilesBasicAuth)
-	}
-	if cardsEnv.MastercardDB != "superapp_cards_db" {
-		t.Errorf("expected cardsEnv.MastercardDB from fallback, got %s", cardsEnv.MastercardDB)
-	}
 }
 
 func TestSharedProductionSecretWithoutServiceName(t *testing.T) {
@@ -524,5 +464,3 @@ func TestZeroToleranceForHardcodedFallbacks(t *testing.T) {
 		t.Fatal("expected failure when Mongo URI is missing, got nil (hardcoded fallback was unexpectedly used)")
 	}
 }
-
-
