@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/go-viper/mapstructure/v2"
 )
 
 const (
@@ -37,19 +39,53 @@ var vaultHTTPClient = &http.Client{
 }
 
 type Config struct {
-	ServiceName     string           `json:"serviceName"`
-	Environment     Environment      `json:"environment"`
-	LogLevel        slog.Level       `json:"logLevel"`
-	ShutdownTimeout time.Duration    `json:"shutdownTimeout"`
-	HTTP            HTTPConfig       `json:"http"`
-	Mongo           MongoConfig      `json:"mongo"`
-	Postgres        PostgresConfig   `json:"postgres"`
-	Auth            AuthConfig       `json:"auth"`
-	BasicAuth       BasicAuthConfig  `json:"basicAuth"`
-	Cache           CacheConfig      `json:"cache"`
-	Crypto          CryptoConfig     `json:"crypto"`
-	BankClient      BankClientConfig `json:"bankClient"`
-	Vault           VaultConfig      `json:"vault"`
+	ServiceName     string            `json:"serviceName"`
+	Environment     Environment       `json:"environment"`
+	LogLevel        slog.Level        `json:"logLevel"`
+	ShutdownTimeout time.Duration     `json:"shutdownTimeout"`
+	HTTP            HTTPConfig        `json:"http"`
+	Mongo           MongoConfig       `json:"mongo"`
+	Postgres        PostgresConfig    `json:"postgres"`
+	Auth            AuthConfig        `json:"auth"`
+	BasicAuth       BasicAuthConfig   `json:"basicAuth"`
+	Cache           CacheConfig       `json:"cache"`
+	Crypto          CryptoConfig      `json:"crypto"`
+	BankClient      BankClientConfig  `json:"bankClient"`
+	Vault           VaultConfig       `json:"vault"`
+	Custom          map[string]string `json:"custom,omitempty"`
+}
+
+// Get returns the custom/Vault secret value for key, or empty string if not found.
+func (c *Config) Get(key string) string {
+	if c.Custom != nil {
+		return c.Custom[key]
+	}
+	return ""
+}
+
+// GetDefault returns the custom/Vault secret value for key, or defaultValue if empty.
+func (c *Config) GetDefault(key, defaultValue string) string {
+	val := c.Get(key)
+	if val == "" {
+		return defaultValue
+	}
+	return val
+}
+
+// Bind maps all loaded configuration and Vault secrets into a target struct using mapstructure tags.
+// Supports WeaklyTypedInput so string representations of numbers, booleans, and floats convert properly.
+func (c *Config) Bind(target any) error {
+	decoderConfig := &mapstructure.DecoderConfig{
+		Metadata:         nil,
+		Result:           target,
+		WeaklyTypedInput: true,
+		TagName:          "mapstructure",
+	}
+	decoder, err := mapstructure.NewDecoder(decoderConfig)
+	if err != nil {
+		return fmt.Errorf("create mapstructure decoder: %w", err)
+	}
+	return decoder.Decode(c.Custom)
 }
 
 type BasicAuthConfig struct {
@@ -152,6 +188,7 @@ type VaultConfig struct {
 
 type PostgresConfig struct {
 	Enabled            bool          `json:"enabled"`
+	URI                string        `json:"uri,omitempty"`
 	Host               string        `json:"host"`
 	Port               int           `json:"port"`
 	User               string        `json:"user"`
@@ -167,6 +204,13 @@ type PostgresConfig struct {
 }
 
 func (p PostgresConfig) DSN() string {
+	if p.URI != "" {
+		uri := p.URI
+		if p.Database != "" {
+			uri = strings.Replace(uri, "[PG_DB]", p.Database, 1)
+		}
+		return uri
+	}
 	ssl := p.SSLMode
 	if ssl == "" {
 		ssl = "disable"
@@ -187,12 +231,14 @@ type CryptoConfig struct {
 }
 
 type BankClientConfig struct {
-	BaseURL      string        `json:"baseUrl,omitempty"`
-	TokenURL     string        `json:"tokenUrl,omitempty"`
-	ClientID     string        `json:"clientId,omitempty"`
-	ClientSecret string        `json:"clientSecret,omitempty"`
-	Scope        string        `json:"scope,omitempty"`
-	Timeout      time.Duration `json:"timeout,omitempty"`
+	BaseURL          string        `json:"baseUrl,omitempty"`
+	TokenURL         string        `json:"tokenUrl,omitempty"`
+	ClientID         string        `json:"clientId,omitempty"`
+	ClientSecret     string        `json:"clientSecret,omitempty"`
+	APIKey           string        `json:"apiKey,omitempty"`
+	CoBrandedBaseURL string        `json:"coBrandedBaseUrl,omitempty"`
+	Scope            string        `json:"scope,omitempty"`
+	Timeout          time.Duration `json:"timeout,omitempty"`
 }
 
 // Load builds and validates the service configuration.
@@ -207,11 +253,11 @@ func Load() (*Config, error) {
 		if err != nil {
 			return nil, err
 		}
-		raw, err := loadRawConfigFromVault(bootstrap, dotEnvValues)
+		raw, mergedEnv, err := loadRawConfigFromVault(bootstrap, dotEnvValues)
 		if err != nil {
 			return nil, err
 		}
-		return buildConfig(raw, true, bootstrap)
+		return buildConfig(raw, true, bootstrap, mergedEnv)
 	}
 
 	envMap := make(map[string]string)
@@ -224,8 +270,9 @@ func Load() (*Config, error) {
 			envMap[parts[0]] = parts[1]
 		}
 	}
+	normalizeCardsMSAliases(envMap)
 	raw := loadRawConfigFromEnv(envMap)
-	return buildConfig(raw, false, vaultBootstrapConfig{})
+	return buildConfig(raw, false, vaultBootstrapConfig{}, envMap)
 }
 
 func (c Config) Validate() error {
@@ -298,17 +345,19 @@ func (c Config) Validate() error {
 	}
 
 	if c.Postgres.Enabled {
-		if strings.TrimSpace(c.Postgres.Host) == "" {
-			problems = append(problems, "postgres.host must be set when postgres.enabled is true")
-		}
-		if c.Postgres.Port <= 0 {
-			problems = append(problems, "postgres.port must be positive when postgres.enabled is true")
-		}
-		if strings.TrimSpace(c.Postgres.User) == "" {
-			problems = append(problems, "postgres.user must be set when postgres.enabled is true")
-		}
-		if strings.TrimSpace(c.Postgres.Database) == "" {
-			problems = append(problems, "postgres.database must be set when postgres.enabled is true")
+		if strings.TrimSpace(c.Postgres.URI) == "" {
+			if strings.TrimSpace(c.Postgres.Host) == "" {
+				problems = append(problems, "postgres.host must be set when postgres.enabled is true and uri is not provided")
+			}
+			if c.Postgres.Port <= 0 {
+				problems = append(problems, "postgres.port must be positive when postgres.enabled is true and uri is not provided")
+			}
+			if strings.TrimSpace(c.Postgres.User) == "" {
+				problems = append(problems, "postgres.user must be set when postgres.enabled is true and uri is not provided")
+			}
+			if strings.TrimSpace(c.Postgres.Database) == "" {
+				problems = append(problems, "postgres.database must be set when postgres.enabled is true and uri is not provided")
+			}
 		}
 	}
 
@@ -343,6 +392,7 @@ type rawBasicAuthConfig struct {
 
 type rawPostgresConfig struct {
 	Enabled            any    `json:"enabled"`
+	URI                string `json:"uri,omitempty"`
 	Host               string `json:"host"`
 	Port               any    `json:"port"`
 	User               string `json:"user"`
@@ -365,12 +415,14 @@ type rawCryptoConfig struct {
 }
 
 type rawBankClientConfig struct {
-	BaseURL      string `json:"baseUrl,omitempty"`
-	TokenURL     string `json:"tokenUrl,omitempty"`
-	ClientID     string `json:"clientId,omitempty"`
-	ClientSecret string `json:"clientSecret,omitempty"`
-	Scope        string `json:"scope,omitempty"`
-	Timeout      string `json:"timeout,omitempty"`
+	BaseURL          string `json:"baseUrl,omitempty"`
+	TokenURL         string `json:"tokenUrl,omitempty"`
+	ClientID         string `json:"clientId,omitempty"`
+	ClientSecret     string `json:"clientSecret,omitempty"`
+	APIKey           string `json:"apiKey,omitempty"`
+	CoBrandedBaseURL string `json:"coBrandedBaseUrl,omitempty"`
+	Scope            string `json:"scope,omitempty"`
+	Timeout          string `json:"timeout,omitempty"`
 }
 
 type rawHTTPConfig struct {
@@ -436,7 +488,7 @@ type rawMemoryConfig struct {
 	MaxEntries any    `json:"maxEntries"`
 }
 
-func buildConfig(raw rawConfig, vaultEnabled bool, bootstrap vaultBootstrapConfig) (*Config, error) {
+func buildConfig(raw rawConfig, vaultEnabled bool, bootstrap vaultBootstrapConfig, customEnv map[string]string) (*Config, error) {
 	environment, err := ParseEnvironment(raw.Environment)
 	if err != nil {
 		return nil, fmt.Errorf("parse environment: %w", err)
@@ -534,6 +586,7 @@ func buildConfig(raw rawConfig, vaultEnabled bool, bootstrap vaultBootstrapConfi
 
 	postgresCfg := PostgresConfig{
 		Enabled:            pgEnabled,
+		URI:                strings.TrimSpace(raw.Postgres.URI),
 		Host:               strings.TrimSpace(raw.Postgres.Host),
 		Port:               pgPort,
 		User:               strings.TrimSpace(raw.Postgres.User),
@@ -550,12 +603,14 @@ func buildConfig(raw rawConfig, vaultEnabled bool, bootstrap vaultBootstrapConfi
 
 	bankTimeout, _ := parseOptionalDurationValue("bankClient.timeout", raw.BankClient.Timeout, 30*time.Second)
 	bankClientCfg := BankClientConfig{
-		BaseURL:      strings.TrimSpace(raw.BankClient.BaseURL),
-		TokenURL:     strings.TrimSpace(raw.BankClient.TokenURL),
-		ClientID:     strings.TrimSpace(raw.BankClient.ClientID),
-		ClientSecret: strings.TrimSpace(raw.BankClient.ClientSecret),
-		Scope:        strings.TrimSpace(raw.BankClient.Scope),
-		Timeout:      bankTimeout,
+		BaseURL:          strings.TrimSpace(raw.BankClient.BaseURL),
+		TokenURL:         strings.TrimSpace(raw.BankClient.TokenURL),
+		ClientID:         strings.TrimSpace(raw.BankClient.ClientID),
+		ClientSecret:     strings.TrimSpace(raw.BankClient.ClientSecret),
+		APIKey:           strings.TrimSpace(raw.BankClient.APIKey),
+		CoBrandedBaseURL: strings.TrimSpace(raw.BankClient.CoBrandedBaseURL),
+		Scope:            strings.TrimSpace(raw.BankClient.Scope),
+		Timeout:          bankTimeout,
 	}
 
 	cryptoCfg := CryptoConfig{
@@ -624,6 +679,7 @@ func buildConfig(raw rawConfig, vaultEnabled bool, bootstrap vaultBootstrapConfi
 			AppRoleRoleID:        bootstrap.AppRoleRoleID,
 			AppRoleSecretID:      bootstrap.AppRoleSecretID,
 		},
+		Custom: customEnv,
 	}
 
 	if err := cfg.Validate(); err != nil {
@@ -831,7 +887,7 @@ func loadRawConfigFromEnv(envMap map[string]string) rawConfig {
 	}
 
 	pgDefault := "false"
-	if resolveFirst(envMap, "POSTGRES_DATABASE_HOST", "POSTGRES_HOST", "DB_HOST", "PG_URI", "CAS_DB", "LOCAL_CARDS_DB", "CARDLESS_WITHDRAWAL_DB", "MASTERCARD_DB") != "" {
+	if resolveFirst(envMap, "PG_URI", "POSTGRES_URI", "DATABASE_URL", "POSTGRES_DATABASE_HOST", "POSTGRES_HOST", "DB_HOST", "CAS_DB", "LOCAL_CARDS_DB", "CARDLESS_WITHDRAWAL_DB", "MASTERCARD_DB") != "" {
 		pgDefault = "true"
 	}
 
@@ -853,7 +909,7 @@ func loadRawConfigFromEnv(envMap map[string]string) rawConfig {
 		HTTP: rawHTTPConfig{
 			BasePath:            resolveFirst(envMap, "HTTP_BASE_PATH"),
 			Host:                resolveFirstDefault(envMap, "0.0.0.0", "HTTP_HOST"),
-			Port:                resolveFirstDefault(envMap, "8080", "HTTP_PORT", "CAS_PORT", "LOCAL_CARDS_PORT", "CARDLESS_WITHDRAWAL_PORT", "MASTERCARD_PORT"),
+			Port:                resolveFirstDefault(envMap, "8080", "HTTP_PORT", "CARD_PORT", "CAS_PORT", "LOCAL_CARDS_PORT", "CARDLESS_WITHDRAWAL_PORT", "MASTERCARD_PORT"),
 			ReadTimeout:         resolveFirstDefault(envMap, "10s", "HTTP_READ_TIMEOUT"),
 			WriteTimeout:        resolveFirstDefault(envMap, "10s", "HTTP_WRITE_TIMEOUT"),
 			IdleTimeout:         resolveFirstDefault(envMap, "60s", "HTTP_IDLE_TIMEOUT"),
@@ -890,11 +946,12 @@ func loadRawConfigFromEnv(envMap map[string]string) rawConfig {
 		},
 		Postgres: rawPostgresConfig{
 			Enabled:            resolveFirstDefault(envMap, pgDefault, "DB_ENABLED", "POSTGRES_ENABLED"),
+			URI:                resolveFirst(envMap, "PG_URI", "POSTGRES_URI", "DATABASE_URL"),
 			Host:               resolveFirstDefault(envMap, "localhost", "POSTGRES_DATABASE_HOST", "POSTGRES_HOST", "DB_HOST"),
 			Port:               resolveFirstDefault(envMap, "5432", "POSTGRES_DATABASE_PORT", "POSTGRES_PORT", "DB_PORT"),
 			User:               resolveFirstDefault(envMap, "postgres", "POSTGRES_DATABASE_USER", "POSTGRES_USER", "DB_USER"),
 			Password:           resolveFirst(envMap, "POSTGRES_DATABASE_PASSWORD", "POSTGRES_PASSWORD", "DB_PASSWORD"),
-			Database:           resolveFirstDefault(envMap, "superapp", "POSTGRES_DATABASE_NAME", "CAS_DB", "LOCAL_CARDS_DB", "CARDLESS_WITHDRAWAL_DB", "MASTERCARD_DB", "DB_NAME", "POSTGRES_DB"),
+			Database:           resolveFirstDefault(envMap, "superapp", "POSTGRES_DATABASE_NAME", "CAS_DB", "LOCAL_CARDS_DB", "CARDLESS_WITHDRAWAL_DB", "MASTERCARD_DB", "DATABASE_NAME", "PG_DATABASE", "DB_NAME", "POSTGRES_DB"),
 			SSLMode:            resolveFirstDefault(envMap, "disable", "POSTGRES_SSLMODE", "DB_SSLMODE"),
 			EncryptedBasicAuth: resolveFirst(envMap, "POSTGRES_DATABASE_BASICAUTH", "POSTGRES_BASICAUTH", "POSTGRES_BASIC_AUTH", "DB_BASICAUTH"),
 			Options:            resolveFirst(envMap, "POSTGRES_OPTIONS", "DB_OPTIONS"),
@@ -932,13 +989,80 @@ func loadRawConfigFromEnv(envMap map[string]string) rawConfig {
 			PWDiv:               resolveFirst(envMap, "PWDiv", "PWD_IV", "IV"),
 		},
 		BankClient: rawBankClientConfig{
-			BaseURL:      resolveFirst(envMap, "BANK_BASE_URL", "CAS_BASE_URL"),
-			TokenURL:     resolveFirst(envMap, "BANK_TOKEN_URL", "TOKEN_URL"),
-			ClientID:     resolveFirst(envMap, "BANK_CLIENT_ID", "TOKEN_USERNAME"),
-			ClientSecret: resolveFirst(envMap, "BANK_CLIENT_SECRET", "TOKEN_PASSWORD"),
-			Scope:        resolveFirst(envMap, "BANK_SCOPE"),
-			Timeout:      resolveFirstDefault(envMap, "30s", "BANK_TIMEOUT"),
+			BaseURL:          resolveFirst(envMap, "BANK_BASE_URL", "CAS_BASE_URL", "MASTERCARD_BASE_URL"),
+			TokenURL:         resolveFirst(envMap, "BANK_TOKEN_URL", "TOKEN_URL"),
+			ClientID:         resolveFirst(envMap, "BANK_CLIENT_ID", "TOKEN_USERNAME"),
+			ClientSecret:     resolveFirst(envMap, "BANK_CLIENT_SECRET", "TOKEN_PASSWORD"),
+			APIKey:           resolveFirst(envMap, "BANK_API_KEY", "MASTERCARD_API_KEY"),
+			CoBrandedBaseURL: resolveFirst(envMap, "BANK_CO_BRANDED_URL", "MASTERCARD_CO_BRANDED_URL"),
+			Scope:            resolveFirst(envMap, "BANK_SCOPE"),
+			Timeout:          resolveFirstDefault(envMap, "30s", "BANK_TIMEOUT"),
 		},
+	}
+}
+
+func normalizeCardsMSAliases(envMap map[string]string) {
+	if envMap["SHEBAMILES_BASIC_AUTH"] == "" {
+		if val := envMap["SHEBAMILES_BASICAUTH"]; val != "" {
+			envMap["SHEBAMILES_BASIC_AUTH"] = val
+		} else if val := envMap["SHEBAMILES_AUTH"]; val != "" {
+			envMap["SHEBAMILES_BASIC_AUTH"] = val
+		}
+	}
+	if envMap["POSTGRES_DATABASE_BASICAUTH"] == "" {
+		if val := envMap["POSTGRES_BASICAUTH"]; val != "" {
+			envMap["POSTGRES_DATABASE_BASICAUTH"] = val
+		} else if val := envMap["POSTGRES_BASIC_AUTH"]; val != "" {
+			envMap["POSTGRES_DATABASE_BASICAUTH"] = val
+		}
+	}
+	if envMap["POSTGRES_DATABASE_HOST"] == "" {
+		if val := envMap["POSTGRES_HOST"]; val != "" {
+			envMap["POSTGRES_DATABASE_HOST"] = val
+		}
+	}
+	if envMap["POSTGRES_DATABASE_PORT"] == "" {
+		if val := envMap["POSTGRES_PORT"]; val != "" {
+			envMap["POSTGRES_DATABASE_PORT"] = val
+		}
+	}
+	if envMap["MASTERCARD_DB"] == "" {
+		if val := envMap["POSTGRES_DATABASE_NAME"]; val != "" {
+			envMap["MASTERCARD_DB"] = val
+		} else if val := envMap["DATABASE_NAME"]; val != "" {
+			envMap["MASTERCARD_DB"] = val
+		} else if val := envMap["POSTGRES_DB"]; val != "" {
+			envMap["MASTERCARD_DB"] = val
+		} else if val := envMap["PG_DATABASE"]; val != "" {
+			envMap["MASTERCARD_DB"] = val
+		}
+	}
+	if envMap["MONGODB_BASICAUTH"] == "" {
+		if val := envMap["MONGODB_BASIC_AUTH"]; val != "" {
+			envMap["MONGODB_BASICAUTH"] = val
+		} else if val := envMap["MONGO_BASICAUTH"]; val != "" {
+			envMap["MONGODB_BASICAUTH"] = val
+		}
+	}
+	if envMap["MONGODB_HOST"] == "" {
+		if val := envMap["MONGO_HOST"]; val != "" {
+			envMap["MONGODB_HOST"] = val
+		}
+	}
+	if envMap["MONGODB_PORT"] == "" {
+		if val := envMap["MONGO_PORT"]; val != "" {
+			envMap["MONGODB_PORT"] = val
+		}
+	}
+	if envMap["MONGODB_AUTHSOURCE"] == "" {
+		if val := envMap["MONGO_AUTHSOURCE"]; val != "" {
+			envMap["MONGODB_AUTHSOURCE"] = val
+		}
+	}
+	if envMap["MONGODB_OPTIONS"] == "" {
+		if val := envMap["MONGO_OPTIONS"]; val != "" {
+			envMap["MONGODB_OPTIONS"] = val
+		}
 	}
 }
 
@@ -994,30 +1118,40 @@ func loadVaultBootstrapConfig(envMap map[string]string) (vaultBootstrapConfig, e
 	return bootstrap, nil
 }
 
-func loadRawConfigFromVault(bootstrap vaultBootstrapConfig, dotEnvValues map[string]string) (rawConfig, error) {
+func loadRawConfigFromVault(bootstrap vaultBootstrapConfig, dotEnvValues map[string]string) (rawConfig, map[string]string, error) {
 	token := bootstrap.Token
 	if bootstrap.Authentication == "APPROLE" {
 		t, err := loginWithAppRole(bootstrap.Address, bootstrap.AppRoleRoleID, bootstrap.AppRoleSecretID)
 		if err != nil {
-			return rawConfig{}, fmt.Errorf("vault approle login: %w", err)
+			return rawConfig{}, nil, fmt.Errorf("vault approle login: %w", err)
 		}
 		token = t
 	}
 
 	if token == "" {
-		return rawConfig{}, errors.New("vault token is required")
+		return rawConfig{}, nil, errors.New("vault token is required")
 	}
 
 	vaultData, err := readVaultSecretMap(bootstrap.Address, bootstrap.Path, token)
 	if err != nil {
-		return rawConfig{}, fmt.Errorf("read vault main path %s: %w", bootstrap.Path, err)
+		return rawConfig{}, nil, fmt.Errorf("read vault main path %s: %w", bootstrap.Path, err)
 	}
 
 	// Check if secret data is stored as a nested rawConfig JSON
 	if dataBytes, err := json.Marshal(vaultData); err == nil {
 		var nested rawConfig
 		if err := json.Unmarshal(dataBytes, &nested); err == nil && nested.ServiceName != "" {
-			return nested, nil
+			mergedEnv := make(map[string]string)
+			for k, v := range dotEnvValues {
+				mergedEnv[k] = v
+			}
+			for _, entry := range os.Environ() {
+				parts := strings.SplitN(entry, "=", 2)
+				if len(parts) == 2 && parts[1] != "" {
+					mergedEnv[parts[0]] = parts[1]
+				}
+			}
+			return nested, mergedEnv, nil
 		}
 	}
 
@@ -1029,7 +1163,7 @@ func loadRawConfigFromVault(bootstrap vaultBootstrapConfig, dotEnvValues map[str
 	if bootstrap.EncryptionPath != "" {
 		encData, err := readVaultSecretMap(bootstrap.Address, bootstrap.EncryptionPath, token)
 		if err != nil {
-			return rawConfig{}, fmt.Errorf("read vault encryption path %s: %w", bootstrap.EncryptionPath, err)
+			return rawConfig{}, nil, fmt.Errorf("read vault encryption path %s: %w", bootstrap.EncryptionPath, err)
 		}
 		encEnvMap = flattenVaultData(encData)
 	}
@@ -1057,7 +1191,9 @@ func loadRawConfigFromVault(bootstrap vaultBootstrapConfig, dotEnvValues map[str
 		mergedEnv[k] = v
 	}
 
-	return loadRawConfigFromEnv(mergedEnv), nil
+	normalizeCardsMSAliases(mergedEnv)
+
+	return loadRawConfigFromEnv(mergedEnv), mergedEnv, nil
 }
 
 func readVaultSecretMap(address, path, token string) (map[string]any, error) {

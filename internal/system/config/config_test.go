@@ -314,3 +314,133 @@ func TestLoadVaultNestedFormat(t *testing.T) {
 		t.Errorf("expected Mongo db 'nested_db', got %s", cfg.Mongo.Database)
 	}
 }
+
+func TestSuperapCardsMSCompatibility(t *testing.T) {
+	// Mock Vault server returning exact superap-cards-ms production schema
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/v1/secret/data/cards" {
+			json.NewEncoder(w).Encode(map[string]any{
+				"data": map[string]any{
+					"data": map[string]any{
+						"CARD_PORT":                 "8085",
+						"PG_URI":                    "postgresql://user:pass@10.0.0.1:5432/[PG_DB]?sslmode=disable",
+						"DATABASE_NAME":             "superapp_cards_db",
+						"MONGODB_URL":               "mongodb://mongo-cards:27017",
+						"MONGO_HOST":                "mongo-cards",
+						"MONGO_BASICAUTH":           "mongo-auth-hash.tag",
+						"POSTGRES_BASICAUTH":        "pg-auth-hash.tag",
+						"SHEBAMILES_BASICAUTH":      "shebamiles-creds.tag",
+						"MASTERCARD_BASE_URL":       "https://api.mastercard.com",
+						"MASTERCARD_CO_BRANDED_URL": "https://cobranded.mastercard.com",
+						"MASTERCARD_API_KEY":        "mc-api-key-xyz123",
+						"MAXIMUM_REQUEST_CAP":       50000.5,
+						"ISSUANCE_FEE":              100.0,
+						"DASHEN_SMS_URL":            "https://sms.dashen.bank/send",
+						"APPROVE_SECRET":            "my-approval-secret-key",
+						"REDIS_HOST":                "redis-1:26379,redis-2:26379",
+						"_JWTSECRET":                "cards-jwt-secret-1234567890123456",
+						"PWDSecretKey":              "32-byte-secret-cards-1234567890",
+						"PWDiv":                     "12-byte-iv-12",
+					},
+				},
+			})
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer server.Close()
+
+	t.Setenv("VAULT_ADDR", server.URL)
+	t.Setenv("VAULT_TOKEN", "cards-token")
+	t.Setenv("VAULT_PATH_CARD", "secret/data/cards")
+	t.Setenv("VAULT_ENCRYPTION_PATH", "")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load cards-ms Vault config failed: %v", err)
+	}
+
+	// 1. HTTP Port from CARD_PORT
+	if cfg.HTTP.Port != 8085 {
+		t.Errorf("expected HTTP Port 8085 from CARD_PORT, got %d", cfg.HTTP.Port)
+	}
+
+	// 2. Postgres URI and template replacement
+	if cfg.Postgres.URI != "postgresql://user:pass@10.0.0.1:5432/[PG_DB]?sslmode=disable" {
+		t.Errorf("expected Postgres URI, got %s", cfg.Postgres.URI)
+	}
+	if dsn := cfg.Postgres.DSN(); dsn != "postgresql://user:pass@10.0.0.1:5432/superapp_cards_db?sslmode=disable" {
+		t.Errorf("expected [PG_DB] replaced with superapp_cards_db, got %s", dsn)
+	}
+
+	// 3. Normalized alias fallbacks
+	if cfg.Postgres.Database != "superapp_cards_db" {
+		t.Errorf("expected Postgres Database superapp_cards_db, got %s", cfg.Postgres.Database)
+	}
+	if cfg.Postgres.EncryptedBasicAuth != "pg-auth-hash.tag" {
+		t.Errorf("expected normalized POSTGRES_DATABASE_BASICAUTH, got %s", cfg.Postgres.EncryptedBasicAuth)
+	}
+	if cfg.Mongo.EncryptedBasicAuth != "mongo-auth-hash.tag" {
+		t.Errorf("expected normalized MONGODB_BASICAUTH, got %s", cfg.Mongo.EncryptedBasicAuth)
+	}
+
+	// 4. Bank client Mastercard fields
+	if cfg.BankClient.BaseURL != "https://api.mastercard.com" {
+		t.Errorf("expected BankClient BaseURL from MASTERCARD_BASE_URL, got %s", cfg.BankClient.BaseURL)
+	}
+	if cfg.BankClient.APIKey != "mc-api-key-xyz123" {
+		t.Errorf("expected BankClient APIKey from MASTERCARD_API_KEY, got %s", cfg.BankClient.APIKey)
+	}
+	if cfg.BankClient.CoBrandedBaseURL != "https://cobranded.mastercard.com" {
+		t.Errorf("expected CoBrandedBaseURL from MASTERCARD_CO_BRANDED_URL, got %s", cfg.BankClient.CoBrandedBaseURL)
+	}
+
+	// 5. Custom key accessors
+	if cfg.Get("DASHEN_SMS_URL") != "https://sms.dashen.bank/send" {
+		t.Errorf("expected cfg.Get('DASHEN_SMS_URL'), got %s", cfg.Get("DASHEN_SMS_URL"))
+	}
+	if cfg.Get("APPROVE_SECRET") != "my-approval-secret-key" {
+		t.Errorf("expected cfg.Get('APPROVE_SECRET'), got %s", cfg.Get("APPROVE_SECRET"))
+	}
+	if cfg.Get("SHEBAMILES_BASIC_AUTH") != "shebamiles-creds.tag" {
+		t.Errorf("expected normalized SHEBAMILES_BASIC_AUTH, got %s", cfg.Get("SHEBAMILES_BASIC_AUTH"))
+	}
+
+	// 6. Direct struct binding matching superap-cards-ms LoadEnvironment
+	type CardsLoadEnvironment struct {
+		CardPort                  string  `mapstructure:"CARD_PORT"`
+		PGUri                     string  `mapstructure:"PG_URI"`
+		MongoUri                  string  `mapstructure:"MONGODB_URL"`
+		MastercardBaseUrl         string  `mapstructure:"MASTERCARD_BASE_URL"`
+		MastercardApiKey          string  `mapstructure:"MASTERCARD_API_KEY"`
+		MaximumRequestCap         float64 `mapstructure:"MAXIMUM_REQUEST_CAP"`
+		IssuanceFee               float64 `mapstructure:"ISSUANCE_FEE"`
+		DashenSMSURL              string  `mapstructure:"DASHEN_SMS_URL"`
+		ApproveSecret             string  `mapstructure:"APPROVE_SECRET"`
+		ShebaMilesBasicAuth       string  `mapstructure:"SHEBAMILES_BASIC_AUTH"`
+		PostgresDatabaseBasicAuth string  `mapstructure:"POSTGRES_DATABASE_BASICAUTH"`
+		MastercardDB              string  `mapstructure:"MASTERCARD_DB"`
+	}
+
+	var cardsEnv CardsLoadEnvironment
+	if err := cfg.Bind(&cardsEnv); err != nil {
+		t.Fatalf("cfg.Bind failed: %v", err)
+	}
+
+	if cardsEnv.CardPort != "8085" {
+		t.Errorf("expected cardsEnv.CardPort '8085', got %s", cardsEnv.CardPort)
+	}
+	if cardsEnv.MaximumRequestCap != 50000.5 {
+		t.Errorf("expected cardsEnv.MaximumRequestCap 50000.5, got %f", cardsEnv.MaximumRequestCap)
+	}
+	if cardsEnv.IssuanceFee != 100.0 {
+		t.Errorf("expected cardsEnv.IssuanceFee 100.0, got %f", cardsEnv.IssuanceFee)
+	}
+	if cardsEnv.ShebaMilesBasicAuth != "shebamiles-creds.tag" {
+		t.Errorf("expected cardsEnv.ShebaMilesBasicAuth from fallback, got %s", cardsEnv.ShebaMilesBasicAuth)
+	}
+	if cardsEnv.MastercardDB != "superapp_cards_db" {
+		t.Errorf("expected cardsEnv.MastercardDB from fallback, got %s", cardsEnv.MastercardDB)
+	}
+}

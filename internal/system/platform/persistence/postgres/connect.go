@@ -23,6 +23,14 @@ import (
 // BuildPostgresDSN generates the PostgreSQL connection string.
 // If EncryptedBasicAuth is set, it decrypts the credentials using the provided vault keys.
 func BuildPostgresDSN(cfg config.PostgresConfig, vaultKeys ...string) (string, error) {
+	if strings.TrimSpace(cfg.URI) != "" {
+		uri := cfg.URI
+		if cfg.Database != "" {
+			uri = strings.Replace(uri, "[PG_DB]", cfg.Database, 1)
+		}
+		return uri, nil
+	}
+
 	user := cfg.User
 	password := cfg.Password
 
