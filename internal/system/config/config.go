@@ -213,6 +213,7 @@ func (c Config) Validate() error {
 	if _, err := ParseEnvironment(c.Environment.String()); err != nil {
 		problems = append(problems, err.Error())
 	}
+
 	if strings.TrimSpace(c.HTTP.Host) == "" {
 		problems = append(problems, "http host must not be empty")
 	}
@@ -222,6 +223,7 @@ func (c Config) Validate() error {
 	if c.HTTP.Port < 1 || c.HTTP.Port > 65535 {
 		problems = append(problems, "http port must be between 1 and 65535")
 	}
+
 	if c.ShutdownTimeout <= 0 {
 		problems = append(problems, "shutdown timeout must be greater than zero")
 	}
@@ -293,8 +295,6 @@ func (c Config) Validate() error {
 }
 
 func buildConfigFromMap(m map[string]string) (*Config, error) {
-	normalizeAliases(m)
-
 	var cfg Config
 	if err := Decode(m, &cfg); err != nil {
 		return nil, fmt.Errorf("decode config: %w", err)
@@ -452,68 +452,7 @@ func applyDefaults(c *Config) {
 	c.Crypto.PWDiv = strings.TrimSpace(c.Crypto.PWDiv)
 }
 
-func normalizeAliases(envMap map[string]string) {
-	aliasGroups := [][]string{
-		{"HTTP_PORT", "CARD_PORT", "CAS_PORT", "LOCAL_CARDS_PORT", "CARDLESS_WITHDRAWAL_PORT", "MASTERCARD_PORT"},
-		{"NODE_ENV", "ENVIRONMENT"},
-		{"LOG_LEVEL", "LOG_LEVEL"},
-		{"SHUTDOWN_TIMEOUT", "SHUTDOWN_TIMEOUT", "SHUTDOWNTIMEOUT"},
-		{"HTTP_BASE_PATH", "BASE_PATH"},
-		{"HTTP_HOST", "HOST"},
-		{"MONGODB_URL", "MONGO_URI"},
-		{"MONGODB_DBNAME", "MONGO_DATABASE"},
-		{"MONGODB_HOST", "MONGO_HOST"},
-		{"MONGODB_PORT", "MONGO_PORT"},
-		{"MONGODB_BASICAUTH", "MONGODB_BASIC_AUTH", "MONGO_BASICAUTH"},
-		{"MONGODB_AUTHSOURCE", "MONGO_AUTHSOURCE"},
-		{"MONGODB_OPTIONS", "MONGO_OPTIONS"},
-		{"_JWTSECRET", "AUTH_JWT_SECRET", "AUTH_JWTSECRET", "JWT_SECRET"},
-		{"BASIC_BASICAUTH", "BASIC_AUTH_ENCRYPTED", "BASIC_AUTH"},
-		{"PG_URI", "POSTGRES_URI", "DATABASE_URL"},
-		{"POSTGRES_DATABASE_HOST", "POSTGRES_HOST", "DB_HOST"},
-		{"POSTGRES_DATABASE_PORT", "POSTGRES_PORT", "DB_PORT"},
-		{"POSTGRES_DATABASE_USER", "POSTGRES_USER", "DB_USER"},
-		{"POSTGRES_DATABASE_PASSWORD", "POSTGRES_PASSWORD", "DB_PASSWORD"},
-		{"POSTGRES_DATABASE_NAME", "CAS_DB", "LOCAL_CARDS_DB", "CARDLESS_WITHDRAWAL_DB", "MASTERCARD_DB", "DATABASE_NAME", "PG_DATABASE", "DB_NAME", "POSTGRES_DB", "POSTGRES_DATABASE"},
-		{"POSTGRES_SSLMODE", "DB_SSLMODE", "POSTGRES_SSL_MODE"},
-		{"POSTGRES_DATABASE_BASICAUTH", "POSTGRES_BASICAUTH", "POSTGRES_BASIC_AUTH", "DB_BASICAUTH"},
-		{"POSTGRES_OPTIONS", "DB_OPTIONS"},
-		{"CACHE_REDIS_ADDRESS", "REDIS_ADDRESS"},
-		{"REDIS_HOST", "CACHE_REDIS_HOST"},
-		{"REDIS_PORT", "CACHE_REDIS_PORT"},
-		{"REDIS_PASSWORD", "CACHE_REDIS_PASSWORD"},
-		{"REDIS_BASICAUTH", "REDIS_INCOMING_BASICAUTH", "CACHE_REDIS_BASICAUTH"},
-		{"REDIS_SENTINEL_ENABLED", "CACHE_REDIS_SENTINEL_ENABLED"},
-		{"REDIS_MASTER_NAME", "CACHE_REDIS_MASTER_NAME"},
-		{"REDIS_SENTINEL_ADDRS", "CACHE_REDIS_SENTINEL_ADDRS"},
-		{"REDIS_DB", "CACHE_REDIS_DB"},
-		{"REDIS_DIAL_TIMEOUT", "CACHE_REDIS_DIAL_TIMEOUT"},
-		{"REDIS_READ_TIMEOUT", "CACHE_REDIS_READ_TIMEOUT"},
-		{"REDIS_WRITE_TIMEOUT", "CACHE_REDIS_WRITE_TIMEOUT"},
-		{"CACHE_MEMORY_ENABLED", "MEMORY_ENABLED"},
-		{"CACHE_MEMORY_DEFAULT_TTL", "MEMORY_DEFAULT_TTL"},
-		{"CACHE_MEMORY_MAX_ENTRIES", "MEMORY_MAX_ENTRIES"},
-		{"PWDSecretKey", "PWD_SECRET_KEY"},
-		{"PWDiv", "PWD_IV", "IV"},
-		{"SHEBAMILES_BASIC_AUTH", "SHEBAMILES_BASICAUTH", "SHEBAMILES_AUTH"},
-	}
 
-	for _, group := range aliasGroups {
-		canonical := group[0]
-		if envMap[canonical] == "" {
-			for _, alias := range group[1:] {
-				if val := envMap[alias]; val != "" {
-					envMap[canonical] = val
-					break
-				}
-			}
-		}
-	}
-}
-
-func normalizeCardsMSAliases(envMap map[string]string) {
-	normalizeAliases(envMap)
-}
 
 // ===== Vault Loader =====
 

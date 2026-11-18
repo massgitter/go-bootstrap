@@ -79,18 +79,18 @@ func TestConfigValidation(t *testing.T) {
 }
 
 func TestLoadDirectEnv(t *testing.T) {
-	os.Setenv("ENVIRONMENT", "production")
-	os.Setenv("AUTH_JWT_SECRET", "super-secret-key-1234567890123456")
-	os.Setenv("MONGO_URI", "mongodb://test-cluster:27017")
-	os.Setenv("MONGO_DATABASE", "test_db")
+	os.Setenv("NODE_ENV", "production")
+	os.Setenv("_JWTSECRET", "super-secret-key-1234567890123456")
+	os.Setenv("MONGODB_URL", "mongodb://test-cluster:27017")
+	os.Setenv("MONGODB_DBNAME", "test_db")
 	os.Setenv("POSTGRES_DATABASE_HOST", "postgres-cluster")
 	os.Setenv("POSTGRES_DATABASE_USER", "postgres")
 	os.Setenv("POSTGRES_DATABASE_NAME", "postgres_db")
 	os.Setenv("REDIS_HOST", "redis-cluster")
-	defer os.Unsetenv("ENVIRONMENT")
-	defer os.Unsetenv("AUTH_JWT_SECRET")
-	defer os.Unsetenv("MONGO_URI")
-	defer os.Unsetenv("MONGO_DATABASE")
+	defer os.Unsetenv("NODE_ENV")
+	defer os.Unsetenv("_JWTSECRET")
+	defer os.Unsetenv("MONGODB_URL")
+	defer os.Unsetenv("MONGODB_DBNAME")
 	defer os.Unsetenv("POSTGRES_DATABASE_HOST")
 	defer os.Unsetenv("POSTGRES_DATABASE_USER")
 	defer os.Unsetenv("POSTGRES_DATABASE_NAME")
@@ -118,11 +118,11 @@ func TestLoadMicroserviceEnvs(t *testing.T) {
 	envs := map[string]string{
 		"SERVICE_NAME":                "cas-service",
 		"_JWTSECRET":                  "super-secret-key-1234567890123456",
-		"CAS_PORT":                    "8088",
+		"HTTP_PORT":                   "8088",
 		"MONGODB_URL":                 "mongodb://mongo-cluster:27017",
 		"MONGODB_DBNAME":              "cas_db",
 		"MONGODB_BASICAUTH":           "deadbeef.0123456789abcdef",
-		"CAS_DB":                      "cas_postgres_db",
+		"POSTGRES_DATABASE_NAME":      "cas_postgres_db",
 		"POSTGRES_DATABASE_HOST":      "pg-host",
 		"POSTGRES_DATABASE_PORT":      "5433",
 		"POSTGRES_DATABASE_BASICAUTH": "pgcipher.pgtag",
@@ -200,10 +200,10 @@ func TestLoadVaultProductionFormat(t *testing.T) {
 				"data": map[string]any{
 					"data": map[string]any{
 						"SERVICE_NAME":                "cas-prod-service",
-						"CAS_PORT":                    8090,
+						"HTTP_PORT":                   8090,
 						"MONGODB_URL":                 "mongodb://mongo.bank.internal:27017",
 						"MONGODB_DBNAME":              "cas_prod_mongo_db",
-						"CAS_DB":                      "cas_prod_db",
+						"POSTGRES_DATABASE_NAME":      "cas_prod_db",
 						"POSTGRES_DATABASE_HOST":      "postgres.bank.internal",
 						"POSTGRES_DATABASE_PORT":      5432,
 						"POSTGRES_DATABASE_BASICAUTH": "pgcipher.pgtag",
@@ -270,33 +270,26 @@ func TestLoadVaultNestedFormat(t *testing.T) {
 		json.NewEncoder(w).Encode(map[string]any{
 			"data": map[string]any{
 				"data": map[string]any{
-					"serviceName":     "nested-json-service",
-					"environment":     "production",
-					"shutdownTimeout": "15s",
-					"log": map[string]any{
-						"level":  "info",
-						"format": "json",
+					"NODE_ENV":         "production",
+					"SHUTDOWN_TIMEOUT": "15s",
+					"HTTP": map[string]any{
+						"PORT": 9000,
+						"HOST": "0.0.0.0",
 					},
-					"http": map[string]any{
-						"port": 9000,
-						"host": "0.0.0.0",
+					"MONGODB": map[string]any{
+						"URL":    "mongodb://nested-mongo:27017",
+						"DBNAME": "nested_db",
 					},
-					"mongo": map[string]any{
-						"uri":      "mongodb://nested-mongo:27017",
-						"database": "nested_db",
+					"_JWTSECRET": "nested-secret-01234567890123456789",
+					"POSTGRES": map[string]any{
+						"DATABASE_HOST": "nested-postgres",
+						"DATABASE_PORT": 5432,
+						"DATABASE_USER": "nested_user",
+						"DATABASE_NAME": "nested_db",
 					},
-					"auth": map[string]any{
-						"jwtSecret": "nested-secret-01234567890123456789",
-					},
-					"postgres": map[string]any{
-						"host":     "nested-postgres",
-						"port":     5432,
-						"user":     "nested_user",
-						"database": "nested_db",
-					},
-					"cache": map[string]any{
-						"redis": map[string]any{
-							"address": "nested-redis:6379",
+					"CACHE": map[string]any{
+						"REDIS": map[string]any{
+							"ADDRESS": "nested-redis:6379",
 						},
 					},
 				},
@@ -331,26 +324,26 @@ func TestSuperapCardsMSCompatibility(t *testing.T) {
 			json.NewEncoder(w).Encode(map[string]any{
 				"data": map[string]any{
 					"data": map[string]any{
-						"CARD_PORT":                 "8085",
-						"PG_URI":                    "postgresql://user:pass@10.0.0.1:5432/[PG_DB]?sslmode=disable",
-						"DATABASE_NAME":             "superapp_cards_db",
-						"MONGODB_URL":               "mongodb://mongo-cards:27017",
-						"MONGODB_DBNAME":            "superapp_cards_mongo_db",
-						"MONGO_HOST":                "mongo-cards",
-						"MONGO_BASICAUTH":           "mongo-auth-hash.tag",
-						"POSTGRES_BASICAUTH":        "pg-auth-hash.tag",
-						"SHEBAMILES_BASICAUTH":      "shebamiles-creds.tag",
-						"MASTERCARD_BASE_URL":       "https://api.mastercard.com",
-						"MASTERCARD_CO_BRANDED_URL": "https://cobranded.mastercard.com",
-						"MASTERCARD_API_KEY":        "mc-api-key-xyz123",
-						"MAXIMUM_REQUEST_CAP":       50000.5,
-						"ISSUANCE_FEE":              100.0,
-						"DASHEN_SMS_URL":            "https://sms.dashen.bank/send",
-						"APPROVE_SECRET":            "my-approval-secret-key",
-						"REDIS_HOST":                "redis-1:26379,redis-2:26379",
-						"_JWTSECRET":                "cards-jwt-secret-1234567890123456",
-						"PWDSecretKey":              "32-byte-secret-cards-1234567890",
-						"PWDiv":                     "12-byte-iv-12",
+						"HTTP_PORT":                   "8085",
+						"PG_URI":                      "postgresql://user:pass@10.0.0.1:5432/[PG_DB]?sslmode=disable",
+						"POSTGRES_DATABASE_NAME":      "superapp_cards_db",
+						"MONGODB_URL":                 "mongodb://mongo-cards:27017",
+						"MONGODB_DBNAME":              "superapp_cards_mongo_db",
+						"MONGODB_HOST":                "mongo-cards",
+						"MONGODB_BASICAUTH":           "mongo-auth-hash.tag",
+						"POSTGRES_DATABASE_BASICAUTH": "pg-auth-hash.tag",
+						"SHEBAMILES_BASICAUTH":        "shebamiles-creds.tag",
+						"MASTERCARD_BASE_URL":         "https://api.mastercard.com",
+						"MASTERCARD_CO_BRANDED_URL":   "https://cobranded.mastercard.com",
+						"MASTERCARD_API_KEY":          "mc-api-key-xyz123",
+						"MAXIMUM_REQUEST_CAP":         50000.5,
+						"ISSUANCE_FEE":                100.0,
+						"DASHEN_SMS_URL":              "https://sms.dashen.bank/send",
+						"APPROVE_SECRET":              "my-approval-secret-key",
+						"REDIS_HOST":                  "redis-1:26379,redis-2:26379",
+						"_JWTSECRET":                  "cards-jwt-secret-1234567890123456",
+						"PWDSecretKey":                "32-byte-secret-cards-1234567890",
+						"PWDiv":                       "12-byte-iv-12",
 					},
 				},
 			})
@@ -370,9 +363,9 @@ func TestSuperapCardsMSCompatibility(t *testing.T) {
 		t.Fatalf("Load cards-ms Vault config failed: %v", err)
 	}
 
-	// 1. HTTP Port from CARD_PORT
+	// 1. HTTP Port
 	if cfg.HTTP.Port != 8085 {
-		t.Errorf("expected HTTP Port 8085 from CARD_PORT, got %d", cfg.HTTP.Port)
+		t.Errorf("expected HTTP Port 8085, got %d", cfg.HTTP.Port)
 	}
 
 	// 2. Postgres URI and template replacement
@@ -383,15 +376,15 @@ func TestSuperapCardsMSCompatibility(t *testing.T) {
 		t.Errorf("expected [PG_DB] replaced with superapp_cards_db, got %s", dsn)
 	}
 
-	// 3. Normalized alias fallbacks
+	// 3. Database & Auth fields
 	if cfg.Postgres.Database != "superapp_cards_db" {
 		t.Errorf("expected Postgres Database superapp_cards_db, got %s", cfg.Postgres.Database)
 	}
 	if cfg.Postgres.EncryptedBasicAuth != "pg-auth-hash.tag" {
-		t.Errorf("expected normalized POSTGRES_DATABASE_BASICAUTH, got %s", cfg.Postgres.EncryptedBasicAuth)
+		t.Errorf("expected POSTGRES_DATABASE_BASICAUTH, got %s", cfg.Postgres.EncryptedBasicAuth)
 	}
 	if cfg.Mongo.EncryptedBasicAuth != "mongo-auth-hash.tag" {
-		t.Errorf("expected normalized MONGODB_BASICAUTH, got %s", cfg.Mongo.EncryptedBasicAuth)
+		t.Errorf("expected MONGODB_BASICAUTH, got %s", cfg.Mongo.EncryptedBasicAuth)
 	}
 }
 
@@ -405,13 +398,13 @@ func TestSharedProductionSecretWithoutServiceName(t *testing.T) {
 					"data": map[string]any{
 						// Note: NO SERVICE_NAME or serviceName present!
 						"HTTP_PORT":              "8080",
-						"ENVIRONMENT":            "production",
+						"NODE_ENV":               "production",
 						"MONGODB_URL":            "mongodb://shared-mongo.internal:27017",
 						"MONGODB_DBNAME":         "shared_db",
 						"POSTGRES_DATABASE_HOST": "shared-postgres.internal",
 						"POSTGRES_DATABASE_PORT": "5432",
 						"POSTGRES_DATABASE_USER": "shared_pg_user",
-						"CAS_DB":                 "shared_service_db",
+						"POSTGRES_DATABASE_NAME": "shared_service_db",
 						"REDIS_HOST":             "shared-redis:6379",
 						"_JWTSECRET":             "shared-cluster-jwt-secret-1234567890",
 						"PWDSecretKey":           "32-byte-secret-key-123456789012",
@@ -452,9 +445,9 @@ func TestZeroToleranceForHardcodedFallbacks(t *testing.T) {
 		json.NewEncoder(w).Encode(map[string]any{
 			"data": map[string]any{
 				"data": map[string]any{
-					"HTTP_PORT":   "8080",
-					"ENVIRONMENT": "production",
-					"_JWTSECRET":  "valid-jwt-secret-1234567890123456",
+					"HTTP_PORT":  "8080",
+					"NODE_ENV":   "production",
+					"_JWTSECRET": "valid-jwt-secret-1234567890123456",
 					// Note: MONGODB_URL and MONGODB_DBNAME are missing!
 				},
 			},
