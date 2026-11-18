@@ -962,31 +962,54 @@ func TestHTTPConfigBasePathAndRoutePrefix(t *testing.T) {
 	}
 }
 
-func TestConfigBasePathEnvRouting(t *testing.T) {
-	for _, envKey := range []string{"HTTP_BASE_PATH", "HTTP_BASEPATH", "BASE_PATH", "BASEPATH"} {
-		t.Run(envKey, func(t *testing.T) {
-			input := map[string]any{
-				envKey:              "http://localhost:8080/v2.0/chatbirrapi",
-				"HTTP_SERVICE_PATH": "kiosk",
-			}
+func TestConfigBasePathStructRouting(t *testing.T) {
+	t.Run("dot notation matching struct path", func(t *testing.T) {
+		input := map[string]any{
+			"http.basePath":    "http://localhost:8080/v2.0/chatbirrapi",
+			"http.servicePath": "kiosk",
+		}
 
-			var cfg Config
-			if err := Decode(input, &cfg); err != nil {
-				t.Fatalf("failed to decode: %v", err)
-			}
-			applyDefaults(&cfg)
+		var cfg Config
+		if err := Decode(input, &cfg); err != nil {
+			t.Fatalf("failed to decode: %v", err)
+		}
+		applyDefaults(&cfg)
 
-			if cfg.HTTP.BasePath != "http://localhost:8080/v2.0/chatbirrapi" {
-				t.Fatalf("expected HTTP.BasePath to be set, got: %q", cfg.HTTP.BasePath)
-			}
-			if normalizedBase := cfg.HTTP.NormalizedBasePath(); normalizedBase != "/v2.0/chatbirrapi" {
-				t.Fatalf("expected NormalizedBasePath /v2.0/chatbirrapi, got: %q", normalizedBase)
-			}
-			if prefix := cfg.HTTP.RoutePrefix(); prefix != "/v2.0/chatbirrapi/kiosk" {
-				t.Fatalf("expected RoutePrefix /v2.0/chatbirrapi/kiosk, got: %q", prefix)
-			}
-		})
-	}
+		if cfg.HTTP.BasePath != "http://localhost:8080/v2.0/chatbirrapi" {
+			t.Fatalf("expected HTTP.BasePath to be set, got: %q", cfg.HTTP.BasePath)
+		}
+		if normalizedBase := cfg.HTTP.NormalizedBasePath(); normalizedBase != "/v2.0/chatbirrapi" {
+			t.Fatalf("expected NormalizedBasePath /v2.0/chatbirrapi, got: %q", normalizedBase)
+		}
+		if prefix := cfg.HTTP.RoutePrefix(); prefix != "/v2.0/chatbirrapi/kiosk" {
+			t.Fatalf("expected RoutePrefix /v2.0/chatbirrapi/kiosk, got: %q", prefix)
+		}
+	})
+
+	t.Run("nested map matching struct hierarchy", func(t *testing.T) {
+		input := map[string]any{
+			"http": map[string]any{
+				"basePath":    "http://localhost:8080/v2.0/chatbirrapi",
+				"servicePath": "kiosk",
+			},
+		}
+
+		var cfg Config
+		if err := Decode(input, &cfg); err != nil {
+			t.Fatalf("failed to decode: %v", err)
+		}
+		applyDefaults(&cfg)
+
+		if cfg.HTTP.BasePath != "http://localhost:8080/v2.0/chatbirrapi" {
+			t.Fatalf("expected HTTP.BasePath to be set, got: %q", cfg.HTTP.BasePath)
+		}
+		if normalizedBase := cfg.HTTP.NormalizedBasePath(); normalizedBase != "/v2.0/chatbirrapi" {
+			t.Fatalf("expected NormalizedBasePath /v2.0/chatbirrapi, got: %q", normalizedBase)
+		}
+		if prefix := cfg.HTTP.RoutePrefix(); prefix != "/v2.0/chatbirrapi/kiosk" {
+			t.Fatalf("expected RoutePrefix /v2.0/chatbirrapi/kiosk, got: %q", prefix)
+		}
+	})
 }
 
 func TestCamelCaseMapstructure(t *testing.T) {

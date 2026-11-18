@@ -960,77 +960,57 @@ func normalizeSectionKey(key string) string {
 func routeFlatKey(m map[string]any, k string, v any) {
 	upper := strings.ToUpper(k)
 	switch upper {
-	case "NODE_ENV", "ENVIRONMENT":
+	case "NODE_ENV":
 		m["environment"] = v
-	case "LOG_LEVEL", "LOGLEVEL":
+	case "LOG_LEVEL":
 		m["logLevel"] = v
-	case "SHUTDOWN_TIMEOUT", "SHUTDOWNTIMEOUT":
+	case "SHUTDOWN_TIMEOUT":
 		m["shutdownTimeout"] = v
 
-	// HTTP
-	case "HTTP_BASE_PATH", "HTTP_BASEPATH", "BASE_PATH", "BASEPATH":
-		setPath(m, []string{"http", "basePath"}, v)
-	case "HTTP_SERVICE_PATH", "HTTP_SERVICEPATH", "SERVICE_PATH", "SERVICEPATH":
-		setPath(m, []string{"http", "servicePath"}, v)
-	case "HTTP_READ_TIMEOUT", "HTTP_READTIMEOUT":
-		setPath(m, []string{"http", "readTimeout"}, v)
-	case "HTTP_WRITE_TIMEOUT", "HTTP_WRITETIMEOUT":
-		setPath(m, []string{"http", "writeTimeout"}, v)
-	case "HTTP_IDLE_TIMEOUT", "HTTP_IDLETIMEOUT":
-		setPath(m, []string{"http", "idleTimeout"}, v)
-	case "HTTP_READ_HEADER_TIMEOUT", "HTTP_READHEADERTIMEOUT":
-		setPath(m, []string{"http", "readHeaderTimeout"}, v)
-	case "HTTP_ALLOWED_ORIGINS", "HTTP_ALLOWEDORIGINS":
-		setPath(m, []string{"http", "allowedOrigins"}, v)
-	case "HTTP_MAX_REQUEST_BODY_BYTES", "HTTP_MAXREQUESTBODYBYTES":
-		setPath(m, []string{"http", "maxRequestBodyBytes"}, v)
-	case "HTTP_RATE_LIMIT_PER_MINUTE", "HTTP_RATELIMITPERMINUTE":
-		setPath(m, []string{"http", "rateLimitPerMinute"}, v)
-
-	// Mongo
-	case "MONGODB_URL", "MONGO_URI", "MONGO_URL", "MONGODB_URI":
+	// Mongo (canonical keys from Vault / environment)
+	case "MONGODB_URL":
 		setPath(m, []string{"mongo", "uri"}, v)
-	case "MONGODB_DBNAME", "MONGO_DATABASE", "MONGODB_DATABASE":
+	case "MONGODB_DBNAME":
 		setPath(m, []string{"mongo", "database"}, v)
-	case "MONGODB_HOST", "MONGO_HOST":
+	case "MONGODB_HOST":
 		setPath(m, []string{"mongo", "host"}, v)
-	case "MONGODB_PORT", "MONGO_PORT":
+	case "MONGODB_PORT":
 		setPath(m, []string{"mongo", "port"}, v)
-	case "MONGODB_BASICAUTH", "MONGO_BASICAUTH":
+	case "MONGODB_BASICAUTH":
 		setPath(m, []string{"mongo", "basicAuth"}, v)
-	case "MONGODB_AUTHSOURCE", "MONGO_AUTHSOURCE":
+	case "MONGODB_AUTHSOURCE":
 		setPath(m, []string{"mongo", "authSource"}, v)
-	case "MONGODB_OPTIONS", "MONGO_OPTIONS":
+	case "MONGODB_OPTIONS":
 		setPath(m, []string{"mongo", "options"}, v)
-	case "MONGO_CONNECT_TIMEOUT", "MONGODB_CONNECT_TIMEOUT":
+	case "MONGODB_CONNECT_TIMEOUT":
 		setPath(m, []string{"mongo", "connectTimeout"}, v)
-	case "MONGO_TIMEOUT", "MONGODB_TIMEOUT":
+	case "MONGODB_TIMEOUT":
 		setPath(m, []string{"mongo", "timeout"}, v)
-	case "MONGO_SERVER_SELECTION_TIMEOUT", "MONGODB_SERVER_SELECTION_TIMEOUT":
+	case "MONGODB_SERVER_SELECTION_TIMEOUT":
 		setPath(m, []string{"mongo", "serverSelectionTimeout"}, v)
-	case "MONGO_HEARTBEAT_INTERVAL", "MONGODB_HEARTBEAT_INTERVAL":
+	case "MONGODB_HEARTBEAT_INTERVAL":
 		setPath(m, []string{"mongo", "heartbeatInterval"}, v)
-	case "MONGO_MAX_POOL_SIZE", "MONGODB_MAX_POOL_SIZE":
+	case "MONGODB_MAX_POOL_SIZE":
 		setPath(m, []string{"mongo", "maxPoolSize"}, v)
-	case "MONGO_MIN_POOL_SIZE", "MONGODB_MIN_POOL_SIZE":
+	case "MONGODB_MIN_POOL_SIZE":
 		setPath(m, []string{"mongo", "minPoolSize"}, v)
 
-	// Postgres
-	case "PG_URI", "POSTGRES_URI":
+	// Postgres (canonical keys from Vault / environment)
+	case "PG_URI":
 		setPath(m, []string{"postgres", "uri"}, v)
-	case "POSTGRES_DATABASE_HOST", "POSTGRES_HOST":
+	case "POSTGRES_DATABASE_HOST":
 		setPath(m, []string{"postgres", "host"}, v)
-	case "POSTGRES_DATABASE_PORT", "POSTGRES_PORT":
+	case "POSTGRES_DATABASE_PORT":
 		setPath(m, []string{"postgres", "port"}, v)
-	case "POSTGRES_DATABASE_USER", "POSTGRES_USER":
+	case "POSTGRES_DATABASE_USER":
 		setPath(m, []string{"postgres", "user"}, v)
-	case "POSTGRES_DATABASE_PASSWORD", "POSTGRES_PASSWORD":
+	case "POSTGRES_DATABASE_PASSWORD":
 		setPath(m, []string{"postgres", "password"}, v)
-	case "POSTGRES_DATABASE_NAME", "POSTGRES_DATABASE":
+	case "POSTGRES_DATABASE_NAME":
 		setPath(m, []string{"postgres", "database"}, v)
 	case "POSTGRES_SSLMODE":
 		setPath(m, []string{"postgres", "sslMode"}, v)
-	case "POSTGRES_DATABASE_BASICAUTH", "POSTGRES_BASICAUTH":
+	case "POSTGRES_DATABASE_BASICAUTH":
 		setPath(m, []string{"postgres", "basicAuth"}, v)
 	case "POSTGRES_OPTIONS":
 		setPath(m, []string{"postgres", "options"}, v)
@@ -1043,8 +1023,8 @@ func routeFlatKey(m map[string]any, k string, v any) {
 	case "DB_CONN_MAX_IDLE_TIME":
 		setPath(m, []string{"postgres", "connMaxIdleTime"}, v)
 
-	// Auth
-	case "_JWTSECRET", "JWT_SECRET", "AUTH_JWT_SECRET":
+	// Auth (canonical key from Vault)
+	case "_JWTSECRET":
 		setPath(m, []string{"auth", "jwtSecret"}, v)
 	case "AUTH_ACCESS_TOKEN_TTL":
 		setPath(m, []string{"auth", "accessTokenTtl"}, v)
@@ -1058,7 +1038,7 @@ func routeFlatKey(m map[string]any, k string, v any) {
 		setPath(m, []string{"basicAuth", "basicAuth"}, v)
 
 	// Redis
-	case "CACHE_REDIS_ADDRESS", "REDIS_ADDRESS":
+	case "REDIS_ADDRESS":
 		setPath(m, []string{"cache", "redis", "address"}, v)
 	case "REDIS_HOST":
 		setPath(m, []string{"cache", "redis", "host"}, v)
@@ -1088,24 +1068,22 @@ func routeFlatKey(m map[string]any, k string, v any) {
 		setPath(m, []string{"cache", "memory", "enabled"}, v)
 	case "CACHE_MEMORY_DEFAULT_TTL":
 		setPath(m, []string{"cache", "memory", "defaultTtl"}, v)
-		setPath(m, []string{"cache", "memory", "defaultTTL"}, v)
 	case "CACHE_MEMORY_MAX_ENTRIES":
 		setPath(m, []string{"cache", "memory", "maxEntries"}, v)
 
-	// Crypto
-	case "PWDSECRETKEY", "PWD_SECRET_KEY":
+	// Crypto (canonical keys from Vault)
+	case "PWDSECRETKEY":
 		setPath(m, []string{"crypto", "pwdSecretKey"}, v)
-	case "PWDIV", "PWD_IV":
+	case "PWDIV":
 		setPath(m, []string{"crypto", "pwdIv"}, v)
 
-	// SMS & Notification Gateway
-	case "DASHEN_SMS_URL", "SMS_URL", "DASHEN_SMS_BASE_URL", "DASHEN_SMSURL":
+	// SMS & Notification Gateway (canonical DASHEN_SMS_URL from Vault)
+	case "DASHEN_SMS_URL":
 		m["dashenSmsUrl"] = v
 		m["DASHEN_SMS_URL"] = v
-		setPath(m, []string{"sms", "url"}, v)
 		setPath(m, []string{"sms", "dashenSmsUrl"}, v)
-		setPath(m, []string{"sms", "DASHEN_SMS_URL"}, v)
-	case "DASHEN_SMS_TIMEOUT", "SMS_TIMEOUT":
+		setPath(m, []string{"sms", "url"}, v)
+	case "DASHEN_SMS_TIMEOUT":
 		setPath(m, []string{"sms", "timeout"}, v)
 
 	default:
