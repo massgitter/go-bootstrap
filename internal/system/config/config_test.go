@@ -838,3 +838,104 @@ func TestCamelCaseMapstructure(t *testing.T) {
 		t.Errorf("expected Cache.Memory.DefaultTTL 10m, got %v", cfg.Cache.Memory.DefaultTTL)
 	}
 }
+
+func TestPushTokenConfig(t *testing.T) {
+	t.Run("decode flat PUSH_TOKEN_* keys", func(t *testing.T) {
+		input := map[string]any{
+			"PUSH_TOKEN_TYPE":                   "service_account",
+			"PUSH_TOKEN_PRIVATE_KEY":            "-----BEGIN PRIVATE KEY-----\\nMIIEvgIBADANBgkqhkiG9w0BAQEFAASC\\n-----END PRIVATE KEY-----\\n",
+			"PUSH_TOKEN_PROJECT_ID":             "superapp-dashen-prod",
+			"PUSH_TOKEN_PRIVATE_KEY_ID":         "key-id-9988",
+			"PUSH_TOKEN_CLIENT_EMAIL":           "fcm-sender@superapp-dashen-prod.iam.gserviceaccount.com",
+			"PUSH_TOKEN_CLIENT_ID":              "client-id-12345",
+			"PUSH_TOKEN_AUTH_URI":               "https://accounts.google.com/o/oauth2/auth",
+			"PUSH_TOKEN_TOKEN_URI":              "https://oauth2.googleapis.com/token",
+			"PUSH_TOKEN_AUTH_PROVIDER_CERT_URL": "https://www.googleapis.com/oauth2/v1/certs",
+			"PUSH_TOKEN_CLIENT_CERT_URL":        "https://www.googleapis.com/robot/v1/metadata/x509/fcm-sender%40superapp-dashen-prod.iam.gserviceaccount.com",
+			"PUSH_TOKEN_UNIVERSE_DOMAIN":        "googleapis.com",
+		}
+
+		var cfg Config
+		if err := Decode(input, &cfg); err != nil {
+			t.Fatalf("failed to decode: %v", err)
+		}
+		applyDefaults(&cfg)
+
+		if cfg.PushToken.PushTokenType != "service_account" {
+			t.Errorf("expected PushToken.PushTokenType service_account, got %q", cfg.PushToken.PushTokenType)
+		}
+		if cfg.PushTokenType != "service_account" {
+			t.Errorf("expected squashed PushTokenType service_account, got %q", cfg.PushTokenType)
+		}
+		if cfg.PushToken.PushTokenProjectId != "superapp-dashen-prod" {
+			t.Errorf("expected PushTokenProjectId superapp-dashen-prod, got %q", cfg.PushToken.PushTokenProjectId)
+		}
+		if cfg.PushToken.PushTokenClientEmail != "fcm-sender@superapp-dashen-prod.iam.gserviceaccount.com" {
+			t.Errorf("expected PushTokenClientEmail fcm-sender@superapp-dashen-prod.iam.gserviceaccount.com, got %q", cfg.PushToken.PushTokenClientEmail)
+		}
+		if !cfg.PushToken.IsConfigured() {
+			t.Errorf("expected IsConfigured() to be true")
+		}
+
+		formattedKey := cfg.PushToken.FormattedPrivateKey()
+		if strings.Contains(formattedKey, "\\n") {
+			t.Errorf("expected FormattedPrivateKey to replace escaped newlines, got: %s", formattedKey)
+		}
+		if !strings.Contains(formattedKey, "\n-----END PRIVATE KEY-----") {
+			t.Errorf("expected FormattedPrivateKey to contain actual newlines")
+		}
+
+		saJSON, err := cfg.PushToken.ServiceAccountJSON()
+		if err != nil {
+			t.Fatalf("ServiceAccountJSON failed: %v", err)
+		}
+		var parsed map[string]string
+		if err := json.Unmarshal(saJSON, &parsed); err != nil {
+			t.Fatalf("unmarshal ServiceAccountJSON: %v", err)
+		}
+		if parsed["project_id"] != "superapp-dashen-prod" {
+			t.Errorf("expected project_id in JSON, got %q", parsed["project_id"])
+		}
+		if parsed["client_email"] != "fcm-sender@superapp-dashen-prod.iam.gserviceaccount.com" {
+			t.Errorf("expected client_email in JSON, got %q", parsed["client_email"])
+		}
+
+		redacted := cfg.Redacted()
+		if redacted.PushToken.PushTokenPrivateKey != "[REDACTED]" {
+			t.Errorf("expected PushTokenPrivateKey to be redacted, got %q", redacted.PushToken.PushTokenPrivateKey)
+		}
+		if redacted.PushTokenPrivateKey != "[REDACTED]" {
+			t.Errorf("expected squashed PushTokenPrivateKey to be redacted, got %q", redacted.PushTokenPrivateKey)
+		}
+		if redacted.PushToken.PushTokenClientEmail != "fcm-sender@superapp-dashen-prod.iam.gserviceaccount.com" {
+			t.Errorf("expected PushTokenClientEmail to survive redaction, got %q", redacted.PushToken.PushTokenClientEmail)
+		}
+	})
+
+	t.Run("decode nested pushToken section", func(t *testing.T) {
+		input := map[string]any{
+			"pushToken": map[string]any{
+				"pushTokenType":        "service_account",
+				"pushTokenPrivateKey":  "secret-key",
+				"pushTokenProjectId":   "project-123",
+				"pushTokenClientEmail": "test@project-123.iam.gserviceaccount.com",
+			},
+		}
+
+		var cfg Config
+		if err := Decode(input, &cfg); err != nil {
+			t.Fatalf("failed to decode: %v", err)
+		}
+		applyDefaults(&cfg)
+
+		if cfg.PushToken.PushTokenProjectId != "project-123" {
+			t.Errorf("expected PushTokenProjectId project-123, got %q", cfg.PushToken.PushTokenProjectId)
+		}
+		if cfg.PushTokenProjectId != "project-123" {
+			t.Errorf("expected squashed PushTokenProjectId project-123, got %q", cfg.PushTokenProjectId)
+		}
+		if cfg.PushTokenPrivateKey != "secret-key" {
+			t.Errorf("expected squashed PushTokenPrivateKey secret-key, got %q", cfg.PushTokenPrivateKey)
+		}
+	})
+}

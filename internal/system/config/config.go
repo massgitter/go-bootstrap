@@ -43,6 +43,8 @@ type Config struct {
 	Crypto          CryptoConfig    `mapstructure:"crypto"`
 	DashenSMSURL    string          `mapstructure:"dashenSmsUrl"`
 	SMS             SMSConfig       `mapstructure:"sms"`
+	PushToken       PushTokenConfig `mapstructure:"pushToken"`
+	PushTokenConfig `mapstructure:",squash"`
 }
 
 const RedactedPlaceholder = "[REDACTED]"
@@ -80,6 +82,8 @@ func (c Config) Redacted() Config {
 	redacted.Crypto = c.Crypto.Redacted()
 	redacted.SMS = c.SMS.Redacted()
 	redacted.DashenSMSURL = MaskURI(c.DashenSMSURL)
+	redacted.PushToken = c.PushToken.Redacted()
+	redacted.PushTokenConfig = c.PushTokenConfig.Redacted()
 	return redacted
 }
 
@@ -97,6 +101,7 @@ func (c Config) LogValue() slog.Value {
 		slog.Any("crypto", c.Crypto),
 		slog.String("DASHEN_SMS_URL", MaskURI(c.DashenSMSURL)),
 		slog.Any("sms", c.SMS),
+		slog.Any("pushToken", c.PushToken),
 	)
 }
 
@@ -462,6 +467,105 @@ func (s SMSConfig) LogValue() slog.Value {
 	)
 }
 
+// PushTokenConfig holds Google Service Account credentials used for FCM (Firebase Cloud Messaging)
+// and mobile push notification delivery across all services.
+type PushTokenConfig struct {
+	PushTokenType                string `mapstructure:"pushTokenType"`
+	PushTokenPrivateKey          string `mapstructure:"pushTokenPrivateKey"`
+	PushTokenProjectId           string `mapstructure:"pushTokenProjectId"`
+	PushTokenPrivateKeyId        string `mapstructure:"pushTokenPrivateKeyId"`
+	PushTokenClientEmail         string `mapstructure:"pushTokenClientEmail"`
+	PushTokenClientId            string `mapstructure:"pushTokenClientId"`
+	PushTokenAuthURI             string `mapstructure:"pushTokenAuthUri"`
+	PushTokenTokenURI            string `mapstructure:"pushTokenTokenUri"`
+	PushTokenAuthProviderCertURL string `mapstructure:"pushTokenAuthProviderCertUrl"`
+	PushTokenClientCertURL       string `mapstructure:"pushTokenClientCertUrl"`
+	PushTokenUniverseDomain      string `mapstructure:"pushTokenUniverseDomain"`
+}
+
+func (p PushTokenConfig) Redacted() PushTokenConfig {
+	redacted := p
+	redacted.PushTokenPrivateKey = MaskSecret(p.PushTokenPrivateKey)
+	return redacted
+}
+
+func (p PushTokenConfig) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("pushTokenType", p.PushTokenType),
+		slog.String("pushTokenProjectId", p.PushTokenProjectId),
+		slog.String("pushTokenClientEmail", p.PushTokenClientEmail),
+		slog.String("pushTokenClientId", p.PushTokenClientId),
+		slog.String("pushTokenPrivateKey", MaskSecret(p.PushTokenPrivateKey)),
+	)
+}
+
+// FormattedPrivateKey returns PushTokenPrivateKey with escaped newlines (`\n`) replaced by actual newlines.
+func (p PushTokenConfig) FormattedPrivateKey() string {
+	return strings.ReplaceAll(p.PushTokenPrivateKey, "\\n", "\n")
+}
+
+// ServiceAccountJSON returns the Google service account JSON representation of the push token credentials.
+func (p PushTokenConfig) ServiceAccountJSON() ([]byte, error) {
+	if p.PushTokenClientEmail == "" || p.PushTokenPrivateKey == "" {
+		return nil, errors.New("push token credentials not configured")
+	}
+	sa := map[string]string{
+		"type":                        p.PushTokenType,
+		"project_id":                  p.PushTokenProjectId,
+		"private_key_id":              p.PushTokenPrivateKeyId,
+		"private_key":                 p.FormattedPrivateKey(),
+		"client_email":                p.PushTokenClientEmail,
+		"client_id":                   p.PushTokenClientId,
+		"auth_uri":                    p.PushTokenAuthURI,
+		"token_uri":                   p.PushTokenTokenURI,
+		"auth_provider_x509_cert_url": p.PushTokenAuthProviderCertURL,
+		"client_x509_cert_url":        p.PushTokenClientCertURL,
+		"universe_domain":             p.PushTokenUniverseDomain,
+	}
+	return json.Marshal(sa)
+}
+
+// IsConfigured returns true if both PushTokenClientEmail and PushTokenPrivateKey are present.
+func (p PushTokenConfig) IsConfigured() bool {
+	return strings.TrimSpace(p.PushTokenClientEmail) != "" && strings.TrimSpace(p.PushTokenPrivateKey) != ""
+}
+
+func syncPushTokenConfig(dst, src *PushTokenConfig) {
+	if dst.PushTokenType == "" {
+		dst.PushTokenType = src.PushTokenType
+	}
+	if dst.PushTokenPrivateKey == "" {
+		dst.PushTokenPrivateKey = src.PushTokenPrivateKey
+	}
+	if dst.PushTokenProjectId == "" {
+		dst.PushTokenProjectId = src.PushTokenProjectId
+	}
+	if dst.PushTokenPrivateKeyId == "" {
+		dst.PushTokenPrivateKeyId = src.PushTokenPrivateKeyId
+	}
+	if dst.PushTokenClientEmail == "" {
+		dst.PushTokenClientEmail = src.PushTokenClientEmail
+	}
+	if dst.PushTokenClientId == "" {
+		dst.PushTokenClientId = src.PushTokenClientId
+	}
+	if dst.PushTokenAuthURI == "" {
+		dst.PushTokenAuthURI = src.PushTokenAuthURI
+	}
+	if dst.PushTokenTokenURI == "" {
+		dst.PushTokenTokenURI = src.PushTokenTokenURI
+	}
+	if dst.PushTokenAuthProviderCertURL == "" {
+		dst.PushTokenAuthProviderCertURL = src.PushTokenAuthProviderCertURL
+	}
+	if dst.PushTokenClientCertURL == "" {
+		dst.PushTokenClientCertURL = src.PushTokenClientCertURL
+	}
+	if dst.PushTokenUniverseDomain == "" {
+		dst.PushTokenUniverseDomain = src.PushTokenUniverseDomain
+	}
+}
+
 // Load builds and validates the service configuration.
 // If VAULT_PATH_CARD is set, config is loaded from Vault.
 // Otherwise, it loads from process environment and .env.
@@ -785,6 +889,34 @@ func applyDefaults(c *Config) {
 	if c.SMS.Timeout == 0 {
 		c.SMS.Timeout = 10 * time.Second
 	}
+
+	// PushToken Defaults & Sync
+	c.PushTokenType = strings.TrimSpace(c.PushTokenType)
+	c.PushTokenPrivateKey = strings.TrimSpace(c.PushTokenPrivateKey)
+	c.PushTokenProjectId = strings.TrimSpace(c.PushTokenProjectId)
+	c.PushTokenPrivateKeyId = strings.TrimSpace(c.PushTokenPrivateKeyId)
+	c.PushTokenClientEmail = strings.TrimSpace(c.PushTokenClientEmail)
+	c.PushTokenClientId = strings.TrimSpace(c.PushTokenClientId)
+	c.PushTokenAuthURI = strings.TrimSpace(c.PushTokenAuthURI)
+	c.PushTokenTokenURI = strings.TrimSpace(c.PushTokenTokenURI)
+	c.PushTokenAuthProviderCertURL = strings.TrimSpace(c.PushTokenAuthProviderCertURL)
+	c.PushTokenClientCertURL = strings.TrimSpace(c.PushTokenClientCertURL)
+	c.PushTokenUniverseDomain = strings.TrimSpace(c.PushTokenUniverseDomain)
+
+	c.PushToken.PushTokenType = strings.TrimSpace(c.PushToken.PushTokenType)
+	c.PushToken.PushTokenPrivateKey = strings.TrimSpace(c.PushToken.PushTokenPrivateKey)
+	c.PushToken.PushTokenProjectId = strings.TrimSpace(c.PushToken.PushTokenProjectId)
+	c.PushToken.PushTokenPrivateKeyId = strings.TrimSpace(c.PushToken.PushTokenPrivateKeyId)
+	c.PushToken.PushTokenClientEmail = strings.TrimSpace(c.PushToken.PushTokenClientEmail)
+	c.PushToken.PushTokenClientId = strings.TrimSpace(c.PushToken.PushTokenClientId)
+	c.PushToken.PushTokenAuthURI = strings.TrimSpace(c.PushToken.PushTokenAuthURI)
+	c.PushToken.PushTokenTokenURI = strings.TrimSpace(c.PushToken.PushTokenTokenURI)
+	c.PushToken.PushTokenAuthProviderCertURL = strings.TrimSpace(c.PushToken.PushTokenAuthProviderCertURL)
+	c.PushToken.PushTokenClientCertURL = strings.TrimSpace(c.PushToken.PushTokenClientCertURL)
+	c.PushToken.PushTokenUniverseDomain = strings.TrimSpace(c.PushToken.PushTokenUniverseDomain)
+
+	syncPushTokenConfig(&c.PushTokenConfig, &c.PushToken)
+	syncPushTokenConfig(&c.PushToken, &c.PushTokenConfig)
 }
 
 // ===== Vault Loader =====
@@ -929,6 +1061,54 @@ func normalizeConfigInput(input any) map[string]any {
 			continue
 		}
 
+		// Canonical PushToken routing
+		switch strings.ToUpper(k) {
+		case "PUSH_TOKEN_TYPE", "PUSHTOKENTYPE":
+			result["pushTokenType"] = v
+			setPath(result, []string{"pushToken", "pushTokenType"}, v)
+			continue
+		case "PUSH_TOKEN_PRIVATE_KEY", "PUSHTOKENPRIVATEKEY":
+			result["pushTokenPrivateKey"] = v
+			setPath(result, []string{"pushToken", "pushTokenPrivateKey"}, v)
+			continue
+		case "PUSH_TOKEN_PROJECT_ID", "PUSHTOKENPROJECTID":
+			result["pushTokenProjectId"] = v
+			setPath(result, []string{"pushToken", "pushTokenProjectId"}, v)
+			continue
+		case "PUSH_TOKEN_PRIVATE_KEY_ID", "PUSHTOKENPRIVATEKEYID":
+			result["pushTokenPrivateKeyId"] = v
+			setPath(result, []string{"pushToken", "pushTokenPrivateKeyId"}, v)
+			continue
+		case "PUSH_TOKEN_CLIENT_EMAIL", "PUSHTOKENCLIENTEMAIL":
+			result["pushTokenClientEmail"] = v
+			setPath(result, []string{"pushToken", "pushTokenClientEmail"}, v)
+			continue
+		case "PUSH_TOKEN_CLIENT_ID", "PUSHTOKENCLIENTID":
+			result["pushTokenClientId"] = v
+			setPath(result, []string{"pushToken", "pushTokenClientId"}, v)
+			continue
+		case "PUSH_TOKEN_AUTH_URI", "PUSHTOKENAUTHURI":
+			result["pushTokenAuthUri"] = v
+			setPath(result, []string{"pushToken", "pushTokenAuthUri"}, v)
+			continue
+		case "PUSH_TOKEN_TOKEN_URI", "PUSHTOKENTOKENURI":
+			result["pushTokenTokenUri"] = v
+			setPath(result, []string{"pushToken", "pushTokenTokenUri"}, v)
+			continue
+		case "PUSH_TOKEN_AUTH_PROVIDER_CERT_URL", "PUSHTOKENAUTHPROVIDERCERTURL":
+			result["pushTokenAuthProviderCertUrl"] = v
+			setPath(result, []string{"pushToken", "pushTokenAuthProviderCertUrl"}, v)
+			continue
+		case "PUSH_TOKEN_CLIENT_CERT_URL", "PUSHTOKENCLIENTCERTURL":
+			result["pushTokenClientCertUrl"] = v
+			setPath(result, []string{"pushToken", "pushTokenClientCertUrl"}, v)
+			continue
+		case "PUSH_TOKEN_UNIVERSE_DOMAIN", "PUSHTOKENUNIVERSEDOMAIN":
+			result["pushTokenUniverseDomain"] = v
+			setPath(result, []string{"pushToken", "pushTokenUniverseDomain"}, v)
+			continue
+		}
+
 		result[k] = v
 	}
 
@@ -942,6 +1122,8 @@ func normalizeSectionKey(key string) string {
 		return "mongo"
 	case "basicauth", "basic_auth":
 		return "basicAuth"
+	case "pushtoken", "push_token":
+		return "pushToken"
 	default:
 		return lower
 	}
