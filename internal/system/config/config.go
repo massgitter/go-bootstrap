@@ -491,7 +491,10 @@ func Load() (*Config, error) {
 
 	VaultAddress := viper.GetString("VAULT_ADDR")
 	VaultToken := viper.GetString("VAULT_TOKEN")
-	VaultPath := viper.GetString("VAULT_PATH_CARD")
+	VaultPath := viper.GetString("VAULT_PATH")
+	if VaultPath == "" {
+		VaultPath = viper.GetString("VAULT_PATH_CARD")
+	}
 
 	if VaultPath != "" {
 		if VaultAddress == "" {
@@ -928,7 +931,7 @@ func normalizeConfigInput(input any) map[string]any {
 			continue
 		}
 
-		// If k contains a dot, e.g. "http.readTimeout"
+		// If k contains a dot, e.g. "http.basePath" or "mongo.uri"
 		if strings.Contains(k, ".") {
 			parts := strings.Split(k, ".")
 			for i := 0; i < len(parts)-1; i++ {
@@ -938,8 +941,16 @@ func normalizeConfigInput(input any) map[string]any {
 			continue
 		}
 
-		// Handle flat environment-style keys
-		routeFlatKey(result, k, v)
+		// Canonical DASHEN_SMS_URL / dashenSmsUrl routing
+		if strings.EqualFold(k, "DASHEN_SMS_URL") || strings.EqualFold(k, "dashenSmsUrl") {
+			result["dashenSmsUrl"] = v
+			result["DASHEN_SMS_URL"] = v
+			setPath(result, []string{"sms", "dashenSmsUrl"}, v)
+			setPath(result, []string{"sms", "url"}, v)
+			continue
+		}
+
+		result[k] = v
 	}
 
 	return result
@@ -954,140 +965,6 @@ func normalizeSectionKey(key string) string {
 		return "basicAuth"
 	default:
 		return lower
-	}
-}
-
-func routeFlatKey(m map[string]any, k string, v any) {
-	upper := strings.ToUpper(k)
-	switch upper {
-	case "NODE_ENV":
-		m["environment"] = v
-	case "LOG_LEVEL":
-		m["logLevel"] = v
-	case "SHUTDOWN_TIMEOUT":
-		m["shutdownTimeout"] = v
-
-	// Mongo (canonical keys from Vault / environment)
-	case "MONGODB_URL":
-		setPath(m, []string{"mongo", "uri"}, v)
-	case "MONGODB_DBNAME":
-		setPath(m, []string{"mongo", "database"}, v)
-	case "MONGODB_HOST":
-		setPath(m, []string{"mongo", "host"}, v)
-	case "MONGODB_PORT":
-		setPath(m, []string{"mongo", "port"}, v)
-	case "MONGODB_BASICAUTH":
-		setPath(m, []string{"mongo", "basicAuth"}, v)
-	case "MONGODB_AUTHSOURCE":
-		setPath(m, []string{"mongo", "authSource"}, v)
-	case "MONGODB_OPTIONS":
-		setPath(m, []string{"mongo", "options"}, v)
-	case "MONGODB_CONNECT_TIMEOUT":
-		setPath(m, []string{"mongo", "connectTimeout"}, v)
-	case "MONGODB_TIMEOUT":
-		setPath(m, []string{"mongo", "timeout"}, v)
-	case "MONGODB_SERVER_SELECTION_TIMEOUT":
-		setPath(m, []string{"mongo", "serverSelectionTimeout"}, v)
-	case "MONGODB_HEARTBEAT_INTERVAL":
-		setPath(m, []string{"mongo", "heartbeatInterval"}, v)
-	case "MONGODB_MAX_POOL_SIZE":
-		setPath(m, []string{"mongo", "maxPoolSize"}, v)
-	case "MONGODB_MIN_POOL_SIZE":
-		setPath(m, []string{"mongo", "minPoolSize"}, v)
-
-	// Postgres (canonical keys from Vault / environment)
-	case "PG_URI":
-		setPath(m, []string{"postgres", "uri"}, v)
-	case "POSTGRES_DATABASE_HOST":
-		setPath(m, []string{"postgres", "host"}, v)
-	case "POSTGRES_DATABASE_PORT":
-		setPath(m, []string{"postgres", "port"}, v)
-	case "POSTGRES_DATABASE_USER":
-		setPath(m, []string{"postgres", "user"}, v)
-	case "POSTGRES_DATABASE_PASSWORD":
-		setPath(m, []string{"postgres", "password"}, v)
-	case "POSTGRES_DATABASE_NAME":
-		setPath(m, []string{"postgres", "database"}, v)
-	case "POSTGRES_SSLMODE":
-		setPath(m, []string{"postgres", "sslMode"}, v)
-	case "POSTGRES_DATABASE_BASICAUTH":
-		setPath(m, []string{"postgres", "basicAuth"}, v)
-	case "POSTGRES_OPTIONS":
-		setPath(m, []string{"postgres", "options"}, v)
-	case "DB_MAX_OPEN_CONNS":
-		setPath(m, []string{"postgres", "maxOpenConns"}, v)
-	case "DB_MAX_IDLE_CONNS":
-		setPath(m, []string{"postgres", "maxIdleConns"}, v)
-	case "DB_CONN_MAX_LIFETIME":
-		setPath(m, []string{"postgres", "connMaxLifetime"}, v)
-	case "DB_CONN_MAX_IDLE_TIME":
-		setPath(m, []string{"postgres", "connMaxIdleTime"}, v)
-
-	// Auth (canonical key from Vault)
-	case "_JWTSECRET":
-		setPath(m, []string{"auth", "jwtSecret"}, v)
-	case "AUTH_ACCESS_TOKEN_TTL":
-		setPath(m, []string{"auth", "accessTokenTtl"}, v)
-	case "AUTH_REFRESH_TOKEN_TTL":
-		setPath(m, []string{"auth", "refreshTokenTtl"}, v)
-	case "AUTH_INTERNAL_SYNC_SECRET":
-		setPath(m, []string{"auth", "internalSyncSecret"}, v)
-
-	// BasicAuth
-	case "BASIC_BASICAUTH":
-		setPath(m, []string{"basicAuth", "basicAuth"}, v)
-
-	// Redis
-	case "REDIS_ADDRESS":
-		setPath(m, []string{"cache", "redis", "address"}, v)
-	case "REDIS_HOST":
-		setPath(m, []string{"cache", "redis", "host"}, v)
-	case "REDIS_PORT":
-		setPath(m, []string{"cache", "redis", "port"}, v)
-	case "REDIS_PASSWORD":
-		setPath(m, []string{"cache", "redis", "password"}, v)
-	case "REDIS_BASICAUTH":
-		setPath(m, []string{"cache", "redis", "basicAuth"}, v)
-	case "REDIS_SENTINEL_ENABLED":
-		setPath(m, []string{"cache", "redis", "sentinelEnabled"}, v)
-	case "REDIS_MASTER_NAME":
-		setPath(m, []string{"cache", "redis", "masterName"}, v)
-	case "REDIS_SENTINEL_ADDRS":
-		setPath(m, []string{"cache", "redis", "sentinelAddrs"}, v)
-	case "REDIS_DB":
-		setPath(m, []string{"cache", "redis", "db"}, v)
-	case "REDIS_DIAL_TIMEOUT":
-		setPath(m, []string{"cache", "redis", "dialTimeout"}, v)
-	case "REDIS_READ_TIMEOUT":
-		setPath(m, []string{"cache", "redis", "readTimeout"}, v)
-	case "REDIS_WRITE_TIMEOUT":
-		setPath(m, []string{"cache", "redis", "writeTimeout"}, v)
-
-	// Memory Cache
-	case "CACHE_MEMORY_ENABLED":
-		setPath(m, []string{"cache", "memory", "enabled"}, v)
-	case "CACHE_MEMORY_DEFAULT_TTL":
-		setPath(m, []string{"cache", "memory", "defaultTtl"}, v)
-	case "CACHE_MEMORY_MAX_ENTRIES":
-		setPath(m, []string{"cache", "memory", "maxEntries"}, v)
-
-	// Crypto (canonical keys from Vault)
-	case "PWDSECRETKEY":
-		setPath(m, []string{"crypto", "pwdSecretKey"}, v)
-	case "PWDIV":
-		setPath(m, []string{"crypto", "pwdIv"}, v)
-
-	// SMS & Notification Gateway (canonical DASHEN_SMS_URL from Vault)
-	case "DASHEN_SMS_URL":
-		m["dashenSmsUrl"] = v
-		m["DASHEN_SMS_URL"] = v
-		setPath(m, []string{"sms", "dashenSmsUrl"}, v)
-		setPath(m, []string{"sms", "url"}, v)
-	case "DASHEN_SMS_TIMEOUT":
-		setPath(m, []string{"sms", "timeout"}, v)
-
-	default:
-		m[k] = v
 	}
 }
 

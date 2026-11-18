@@ -11,8 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"go-bootstrap/internal/system/version"
-
 	"github.com/go-viper/mapstructure/v2"
 )
 
@@ -75,22 +73,22 @@ func TestConfigValidation(t *testing.T) {
 }
 
 func TestLoadDirectEnv(t *testing.T) {
-	os.Setenv("NODE_ENV", "production")
-	os.Setenv("_JWTSECRET", "super-secret-key-1234567890123456")
-	os.Setenv("MONGODB_URL", "mongodb://test-cluster:27017")
-	os.Setenv("MONGODB_DBNAME", "test_db")
-	os.Setenv("POSTGRES_DATABASE_HOST", "postgres-cluster")
-	os.Setenv("POSTGRES_DATABASE_USER", "postgres")
-	os.Setenv("POSTGRES_DATABASE_NAME", "postgres_db")
-	os.Setenv("REDIS_HOST", "redis-cluster")
-	defer os.Unsetenv("NODE_ENV")
-	defer os.Unsetenv("_JWTSECRET")
-	defer os.Unsetenv("MONGODB_URL")
-	defer os.Unsetenv("MONGODB_DBNAME")
-	defer os.Unsetenv("POSTGRES_DATABASE_HOST")
-	defer os.Unsetenv("POSTGRES_DATABASE_USER")
-	defer os.Unsetenv("POSTGRES_DATABASE_NAME")
-	defer os.Unsetenv("REDIS_HOST")
+	os.Setenv("environment", "production")
+	os.Setenv("auth.jwtSecret", "super-secret-key-1234567890123456")
+	os.Setenv("mongo.uri", "mongodb://test-cluster:27017")
+	os.Setenv("mongo.database", "test_db")
+	os.Setenv("postgres.host", "postgres-cluster")
+	os.Setenv("postgres.user", "postgres")
+	os.Setenv("postgres.database", "postgres_db")
+	os.Setenv("cache.redis.host", "redis-cluster")
+	defer os.Unsetenv("environment")
+	defer os.Unsetenv("auth.jwtSecret")
+	defer os.Unsetenv("mongo.uri")
+	defer os.Unsetenv("mongo.database")
+	defer os.Unsetenv("postgres.host")
+	defer os.Unsetenv("postgres.user")
+	defer os.Unsetenv("postgres.database")
+	defer os.Unsetenv("cache.redis.host")
 
 	cfg, err := Load()
 	if err != nil {
@@ -110,73 +108,7 @@ func TestLoadDirectEnv(t *testing.T) {
 	}
 }
 
-func TestLoadMicroserviceEnvs(t *testing.T) {
-	envs := map[string]string{
-		"SERVICE_NAME":                "cas-service",
-		"_JWTSECRET":                  "super-secret-key-1234567890123456",
-		"MONGODB_URL":                 "mongodb://mongo-cluster:27017",
-		"MONGODB_DBNAME":              "cas_db",
-		"MONGODB_BASICAUTH":           "deadbeef.0123456789abcdef",
-		"POSTGRES_DATABASE_NAME":      "cas_postgres_db",
-		"POSTGRES_DATABASE_HOST":      "pg-host",
-		"POSTGRES_DATABASE_PORT":      "5433",
-		"POSTGRES_DATABASE_BASICAUTH": "pgcipher.pgtag",
-		"REDIS_HOST":                  "sentinel1,sentinel2",
-		"REDIS_PORT":                  "26379",
-		"REDIS_BASICAUTH":             "rediscipher.redistag",
-		"REDIS_SENTINEL_ENABLED":      "true",
-		"BASIC_AUTH_USERNAME":         "admin",
-		"BASIC_BASICAUTH":             "authcipher.authtag",
-		"PWDSecretKey":                "my32bytesecretkey01234567890123",
-		"PWDiv":                       "my12byteiv12",
-	}
-
-	for k, v := range envs {
-		os.Setenv(k, v)
-		defer os.Unsetenv(k)
-	}
-
-	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load with microservice envs failed: %v", err)
-	}
-
-	if cfg.Mongo.URI != "mongodb://mongo-cluster:27017" {
-		t.Errorf("expected Mongo URI 'mongodb://mongo-cluster:27017', got %s", cfg.Mongo.URI)
-	}
-	if cfg.Mongo.Database != "cas_db" {
-		t.Errorf("expected Mongo Database 'cas_db', got %s", cfg.Mongo.Database)
-	}
-	if cfg.Mongo.EncryptedBasicAuth != "deadbeef.0123456789abcdef" {
-		t.Errorf("expected Mongo EncryptedBasicAuth, got %s", cfg.Mongo.EncryptedBasicAuth)
-	}
-	if cfg.Postgres.Database != "cas_postgres_db" {
-		t.Errorf("expected Postgres Database 'cas_postgres_db', got %s", cfg.Postgres.Database)
-	}
-	if cfg.Postgres.Host != "pg-host" || cfg.Postgres.Port != 5433 {
-		t.Errorf("expected Postgres host:port pg-host:5433, got %s:%d", cfg.Postgres.Host, cfg.Postgres.Port)
-	}
-	if cfg.Postgres.EncryptedBasicAuth != "pgcipher.pgtag" {
-		t.Errorf("expected Postgres EncryptedBasicAuth, got %s", cfg.Postgres.EncryptedBasicAuth)
-	}
-	if !cfg.Cache.Redis.SentinelEnabled {
-		t.Errorf("expected Redis SentinelEnabled to be true")
-	}
-	if cfg.Cache.Redis.MasterName != "mymaster" {
-		t.Errorf("expected Redis MasterName 'mymaster', got %s", cfg.Cache.Redis.MasterName)
-	}
-	if cfg.Cache.Redis.EncryptedBasicAuth != "rediscipher.redistag" {
-		t.Errorf("expected Redis EncryptedBasicAuth, got %s", cfg.Cache.Redis.EncryptedBasicAuth)
-	}
-	if cfg.BasicAuth.EncryptedAuth != "authcipher.authtag" {
-		t.Errorf("expected BasicAuth encryptedAuth, got %+v", cfg.BasicAuth)
-	}
-	if cfg.Crypto.PWDSecretKey != "my32bytesecretkey01234567890123" || cfg.Crypto.PWDiv != "my12byteiv12" {
-		t.Errorf("expected Crypto vault keys, got %+v", cfg.Crypto)
-	}
-}
-
-func TestLoadVaultProductionFormat(t *testing.T) {
+func TestLoadCleanVaultConfig(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := r.Header.Get("X-Vault-Token")
 		if token != "mock-vault-token" {
@@ -187,23 +119,40 @@ func TestLoadVaultProductionFormat(t *testing.T) {
 
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
-		case "/v1/secret/data/cas":
+		case "/v1/secret/data/go-bootstrap":
 			json.NewEncoder(w).Encode(map[string]any{
 				"data": map[string]any{
 					"data": map[string]any{
-						"SERVICE_NAME":                "cas-prod-service",
-						"MONGODB_URL":                 "mongodb://mongo.bank.internal:27017",
-						"MONGODB_DBNAME":              "cas_prod_mongo_db",
-						"POSTGRES_DATABASE_NAME":      "cas_prod_db",
-						"POSTGRES_DATABASE_HOST":      "postgres.bank.internal",
-						"POSTGRES_DATABASE_PORT":      5432,
-						"POSTGRES_DATABASE_BASICAUTH": "pgcipher.pgtag",
-						"REDIS_HOST":                  "sentinel-1.bank.internal,sentinel-2.bank.internal",
-						"REDIS_PORT":                  26379,
-						"BASIC_BASICAUTH":             "auth-cipher.auth-tag",
-						"_JWTSECRET":                  "prod-jwt-secret-key-0123456789",
-						"PWDSecretKey":                "pwd-secret-32-byte-key-12345678",
-						"PWDiv":                       "pwd-iv-12-byte",
+						"environment":     "production",
+						"logLevel":        "INFO",
+						"shutdownTimeout": "15s",
+						"dashenSmsUrl":    "https://sms.dashen.bank/send",
+						"http": map[string]any{
+							"basePath":    "/v2.0/chatbirrapi",
+							"servicePath": "bootstrap",
+						},
+						"mongo": map[string]any{
+							"uri":      "mongodb://mongo.bank.internal:27017",
+							"database": "prod_mongo_db",
+						},
+						"postgres": map[string]any{
+							"host":     "postgres.bank.internal",
+							"port":     5432,
+							"user":     "postgres_user",
+							"database": "prod_pg_db",
+						},
+						"cache": map[string]any{
+							"redis": map[string]any{
+								"address": "redis.bank.internal:6379",
+							},
+						},
+						"auth": map[string]any{
+							"jwtSecret": "prod-jwt-secret-key-01234567890123",
+						},
+						"crypto": map[string]any{
+							"pwdSecretKey": "pwd-secret-32-byte-key-12345678",
+							"pwdIv":        "pwd-iv-12-byte",
+						},
 					},
 				},
 			})
@@ -211,8 +160,10 @@ func TestLoadVaultProductionFormat(t *testing.T) {
 			json.NewEncoder(w).Encode(map[string]any{
 				"data": map[string]any{
 					"data": map[string]any{
-						"SERVER_PRIVATE_KEY": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-						"SERVER_PUBLIC_KEY":  "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+						"crypto": map[string]any{
+							"pwdSecretKey": "pwd-secret-32-byte-key-12345678",
+							"pwdIv":        "pwd-iv-12-byte",
+						},
 					},
 				},
 			})
@@ -225,12 +176,12 @@ func TestLoadVaultProductionFormat(t *testing.T) {
 
 	t.Setenv("VAULT_ADDR", server.URL)
 	t.Setenv("VAULT_TOKEN", "mock-vault-token")
-	t.Setenv("VAULT_PATH_CARD", "secret/data/cas")
+	t.Setenv("VAULT_PATH", "secret/data/go-bootstrap")
 	t.Setenv("VAULT_ENCRYPTION_PATH", "secret/data/enc")
 
 	cfg, err := Load()
 	if err != nil {
-		t.Fatalf("Load from mock production Vault failed: %v", err)
+		t.Fatalf("Load from clean Vault failed: %v", err)
 	}
 	if cfg.Mongo.URI != "mongodb://mongo.bank.internal:27017" {
 		t.Errorf("expected Mongo URI, got %s", cfg.Mongo.URI)
@@ -238,192 +189,35 @@ func TestLoadVaultProductionFormat(t *testing.T) {
 	if cfg.Postgres.Host != "postgres.bank.internal" {
 		t.Errorf("expected Postgres host 'postgres.bank.internal', got %s", cfg.Postgres.Host)
 	}
-	if cfg.Postgres.Database != "cas_prod_db" {
-		t.Errorf("expected Postgres db 'cas_prod_db', got %s", cfg.Postgres.Database)
-	}
-	if !cfg.Cache.Redis.SentinelEnabled {
-		t.Errorf("expected Redis SentinelEnabled to be auto-detected from comma-separated host")
+	if cfg.Postgres.Database != "prod_pg_db" {
+		t.Errorf("expected Postgres db 'prod_pg_db', got %s", cfg.Postgres.Database)
 	}
 	if cfg.Crypto.PWDSecretKey != "pwd-secret-32-byte-key-12345678" {
 		t.Errorf("expected PWDSecretKey, got %s", cfg.Crypto.PWDSecretKey)
 	}
-	if cfg.Auth.JWTSecret != "prod-jwt-secret-key-0123456789" {
+	if cfg.Auth.JWTSecret != "prod-jwt-secret-key-01234567890123" {
 		t.Errorf("expected JWTSecret, got %s", cfg.Auth.JWTSecret)
 	}
+	if cfg.HTTP.BasePath != "/v2.0/chatbirrapi" {
+		t.Errorf("expected BasePath '/v2.0/chatbirrapi', got %s", cfg.HTTP.BasePath)
+	}
+	if cfg.HTTP.ServicePath != "bootstrap" {
+		t.Errorf("expected ServicePath 'bootstrap', got %s", cfg.HTTP.ServicePath)
+	}
 }
 
-func TestLoadVaultNestedFormat(t *testing.T) {
+func TestCleanVaultMissingFieldsValidation(t *testing.T) {
+	// Clean Vault secret missing required Mongo URI
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]any{
 			"data": map[string]any{
 				"data": map[string]any{
-					"environment":     "production",
-					"shutdownTimeout": "15s",
-					"mongo": map[string]any{
-						"uri":      "mongodb://nested-mongo:27017",
-						"database": "nested_db",
-					},
+					"environment": "production",
 					"auth": map[string]any{
-						"jwtSecret": "nested-secret-01234567890123456789",
+						"jwtSecret": "valid-jwt-secret-1234567890123456",
 					},
-					"postgres": map[string]any{
-						"host":     "nested-postgres",
-						"port":     5432,
-						"user":     "nested_user",
-						"database": "nested_db",
-					},
-					"cache": map[string]any{
-						"redis": map[string]any{
-							"address": "nested-redis:6379",
-						},
-					},
-				},
-			},
-		})
-	}))
-	defer server.Close()
-
-	t.Setenv("VAULT_ADDR", server.URL)
-	t.Setenv("VAULT_TOKEN", "mock-nested-token")
-	t.Setenv("VAULT_PATH_CARD", "secret/data/modern")
-	t.Setenv("VAULT_ENCRYPTION_PATH", "")
-
-	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load from nested Vault failed: %v", err)
-	}
-
-	if cfg.Mongo.Database != "nested_db" {
-		t.Errorf("expected Mongo db 'nested_db', got %s", cfg.Mongo.Database)
-	}
-}
-
-func TestSuperapCardsMSCompatibility(t *testing.T) {
-	// Mock Vault server returning exact superap-cards-ms production schema
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if r.URL.Path == "/v1/secret/data/cards" {
-			json.NewEncoder(w).Encode(map[string]any{
-				"data": map[string]any{
-					"data": map[string]any{
-						"PG_URI":                      "postgresql://user:pass@10.0.0.1:5432/[PG_DB]?sslmode=disable",
-						"POSTGRES_DATABASE_NAME":      "superapp_cards_db",
-						"MONGODB_URL":                 "mongodb://mongo-cards:27017",
-						"MONGODB_DBNAME":              "superapp_cards_mongo_db",
-						"MONGODB_HOST":                "mongo-cards",
-						"MONGODB_BASICAUTH":           "mongo-auth-hash.tag",
-						"POSTGRES_DATABASE_BASICAUTH": "pg-auth-hash.tag",
-						"SHEBAMILES_BASICAUTH":        "shebamiles-creds.tag",
-						"MASTERCARD_BASE_URL":         "https://api.mastercard.com",
-						"MASTERCARD_CO_BRANDED_URL":   "https://cobranded.mastercard.com",
-						"MASTERCARD_API_KEY":          "mc-api-key-xyz123",
-						"MAXIMUM_REQUEST_CAP":         50000.5,
-						"ISSUANCE_FEE":                100.0,
-						"DASHEN_SMS_URL":              "https://sms.dashen.bank/send",
-						"APPROVE_SECRET":              "my-approval-secret-key",
-						"REDIS_HOST":                  "redis-1:26379,redis-2:26379",
-						"_JWTSECRET":                  "cards-jwt-secret-1234567890123456",
-						"PWDSecretKey":                "32-byte-secret-cards-1234567890",
-						"PWDiv":                       "12-byte-iv-12",
-					},
-				},
-			})
-			return
-		}
-		w.WriteHeader(http.StatusNotFound)
-	}))
-	defer server.Close()
-
-	t.Setenv("VAULT_ADDR", server.URL)
-	t.Setenv("VAULT_TOKEN", "cards-token")
-	t.Setenv("VAULT_PATH_CARD", "secret/data/cards")
-	t.Setenv("VAULT_ENCRYPTION_PATH", "")
-
-	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load cards-ms Vault config failed: %v", err)
-	}
-
-	// 1. Postgres URI and template replacement
-	if cfg.Postgres.URI != "postgresql://user:pass@10.0.0.1:5432/[PG_DB]?sslmode=disable" {
-		t.Errorf("expected Postgres URI, got %s", cfg.Postgres.URI)
-	}
-	if dsn := cfg.Postgres.DSN(); dsn != "postgresql://user:pass@10.0.0.1:5432/superapp_cards_db?sslmode=disable" {
-		t.Errorf("expected [PG_DB] replaced with superapp_cards_db, got %s", dsn)
-	}
-
-	// 3. Database & Auth fields
-	if cfg.Postgres.Database != "superapp_cards_db" {
-		t.Errorf("expected Postgres Database superapp_cards_db, got %s", cfg.Postgres.Database)
-	}
-	if cfg.Postgres.EncryptedBasicAuth != "pg-auth-hash.tag" {
-		t.Errorf("expected POSTGRES_DATABASE_BASICAUTH, got %s", cfg.Postgres.EncryptedBasicAuth)
-	}
-	if cfg.Mongo.EncryptedBasicAuth != "mongo-auth-hash.tag" {
-		t.Errorf("expected MONGODB_BASICAUTH, got %s", cfg.Mongo.EncryptedBasicAuth)
-	}
-}
-
-func TestSharedProductionSecretWithoutServiceName(t *testing.T) {
-	// A single shared Vault secret containing database, redis, and auth secrets used by multiple microservices
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if r.URL.Path == "/v1/secret/data/shared-banking-cluster" {
-			json.NewEncoder(w).Encode(map[string]any{
-				"data": map[string]any{
-					"data": map[string]any{
-						// Note: NO SERVICE_NAME or serviceName present!
-						"NODE_ENV":               "production",
-						"MONGODB_URL":            "mongodb://shared-mongo.internal:27017",
-						"MONGODB_DBNAME":         "shared_db",
-						"POSTGRES_DATABASE_HOST": "shared-postgres.internal",
-						"POSTGRES_DATABASE_PORT": "5432",
-						"POSTGRES_DATABASE_USER": "shared_pg_user",
-						"POSTGRES_DATABASE_NAME": "shared_service_db",
-						"REDIS_HOST":             "shared-redis:6379",
-						"_JWTSECRET":             "shared-cluster-jwt-secret-1234567890",
-						"PWDSecretKey":           "32-byte-secret-key-123456789012",
-						"PWDiv":                  "12-byte-iv-12",
-					},
-				},
-			})
-			return
-		}
-		w.WriteHeader(http.StatusNotFound)
-	}))
-	defer server.Close()
-
-	t.Setenv("VAULT_ADDR", server.URL)
-	t.Setenv("VAULT_TOKEN", "shared-token")
-	t.Setenv("VAULT_PATH_CARD", "secret/data/shared-banking-cluster")
-	t.Setenv("VAULT_ENCRYPTION_PATH", "")
-
-	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load shared Vault secret failed: %v", err)
-	}
-
-	if err := cfg.Validate(); err != nil {
-		t.Fatalf("Validate failed for shared secret without ServiceName: %v", err)
-	}
-
-	// Service name is a compile-time binary property, not a Vault config property
-	if version.Current().ServiceName != "go-bootstrap" {
-		t.Errorf("expected version.Current().ServiceName 'go-bootstrap', got %s", version.Current().ServiceName)
-	}
-}
-
-func TestZeroToleranceForHardcodedFallbacks(t *testing.T) {
-	// Mock Vault secret missing Mongo URI
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{
-			"data": map[string]any{
-				"data": map[string]any{
-					"NODE_ENV":   "production",
-					"_JWTSECRET": "valid-jwt-secret-1234567890123456",
-					// Note: MONGODB_URL and MONGODB_DBNAME are missing!
+					// Note: mongo section is missing!
 				},
 			},
 		})
@@ -432,36 +226,50 @@ func TestZeroToleranceForHardcodedFallbacks(t *testing.T) {
 
 	t.Setenv("VAULT_ADDR", server.URL)
 	t.Setenv("VAULT_TOKEN", "test-token")
-	t.Setenv("VAULT_PATH_CARD", "secret/data/cards")
+	t.Setenv("VAULT_PATH", "secret/data/invalid")
 	t.Setenv("VAULT_ENCRYPTION_PATH", "")
 
 	_, err := Load()
 	if err == nil {
-		t.Fatal("expected failure when Mongo URI is missing, got nil (hardcoded fallback was unexpectedly used)")
+		t.Fatal("expected failure when Mongo config is missing in clean Vault secret, got nil")
 	}
 }
 
 func TestMapstructureDecode(t *testing.T) {
-	vaultData := map[string]any{
-		"MONGODB_URL":                 "mongodb://mongo.bank.internal:27017",
-		"MONGODB_DBNAME":              "prod_mongo_db",
-		"MONGODB_BASICAUTH":           "mongo_cipher.tag",
-		"POSTGRES_DATABASE_HOST":      "pg.bank.internal",
-		"POSTGRES_DATABASE_PORT":      5432,
-		"POSTGRES_DATABASE_NAME":      "prod_pg_db",
-		"POSTGRES_DATABASE_BASICAUTH": "pg_cipher.tag",
-		"REDIS_HOST":                  "redis.bank.internal",
-		"REDIS_PORT":                  6379,
-		"REDIS_BASICAUTH":             "redis_cipher.tag",
-		"BASIC_BASICAUTH":             "basic_cipher.tag",
-		"_JWTSECRET":                  "secret-jwt-123456",
-		"PWDSecretKey":                "pwd-secret-key-32bytes1234567890",
-		"PWDiv":                       "pwd-iv-12bytes",
-		"NODE_ENV":                    "production",
+	cleanData := map[string]any{
+		"environment": "production",
+		"mongo": map[string]any{
+			"uri":       "mongodb://mongo.bank.internal:27017",
+			"database":  "prod_mongo_db",
+			"basicAuth": "mongo_cipher.tag",
+		},
+		"postgres": map[string]any{
+			"host":      "pg.bank.internal",
+			"port":      5432,
+			"database":  "prod_pg_db",
+			"basicAuth": "pg_cipher.tag",
+		},
+		"cache": map[string]any{
+			"redis": map[string]any{
+				"host":      "redis.bank.internal",
+				"port":      6379,
+				"basicAuth": "redis_cipher.tag",
+			},
+		},
+		"basicAuth": map[string]any{
+			"basicAuth": "basic_cipher.tag",
+		},
+		"auth": map[string]any{
+			"jwtSecret": "secret-jwt-123456",
+		},
+		"crypto": map[string]any{
+			"pwdSecretKey": "pwd-secret-key-32bytes1234567890",
+			"pwdIv":        "pwd-iv-12bytes",
+		},
 	}
 
 	var cfg Config
-	if err := Decode(vaultData, &cfg); err != nil {
+	if err := Decode(cleanData, &cfg); err != nil {
 		t.Fatalf("Decode failed: %v", err)
 	}
 
@@ -838,8 +646,8 @@ func TestSensitiveValueRedaction(t *testing.T) {
 
 func TestSMSConfigRouting(t *testing.T) {
 	dotEnv := map[string]any{
-		"DASHEN_SMS_URL":     "http://sms.bank.internal:8080",
-		"DASHEN_SMS_TIMEOUT": "12s",
+		"DASHEN_SMS_URL": "http://sms.bank.internal:8080",
+		"sms.timeout":    "12s",
 	}
 
 	normalized := normalizeConfigInput(dotEnv)
