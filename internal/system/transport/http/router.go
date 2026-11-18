@@ -57,28 +57,23 @@ func NewRouter(deps Dependencies) http.Handler {
 		writeJSON(w, status, report)
 	}
 
-	router.Get("/live", livenessHandler)
-	router.Get("/ready", readinessHandler)
-
 	cryptoHandler := NewCryptoHandler(deps.Config, logger)
-	cryptoHandler.RegisterRoutes(router)
 
-	for _, registrar := range deps.Registrars {
-		registrar.RegisterRoutes(router)
+	registerRoutes := func(r chi.Router) {
+		r.Get("/live", livenessHandler)
+		r.Get("/ready", readinessHandler)
+		cryptoHandler.RegisterRoutes(r)
+		for _, registrar := range deps.Registrars {
+			registrar.RegisterRoutes(r)
+		}
 	}
 
-	// If a BasePath is configured (e.g. /v2.0/chatbirrapi/mastercard), also mount
-	// all routes under that prefix for seamless gateway / proxy integration.
+	// All HTTP routes must be mounted under BasePath if configured.
 	basePath := deps.Config.HTTP.NormalizedBasePath()
 	if basePath != "" {
-		router.Route(basePath, func(sub chi.Router) {
-			sub.Get("/live", livenessHandler)
-			sub.Get("/ready", readinessHandler)
-			cryptoHandler.RegisterRoutes(sub)
-			for _, registrar := range deps.Registrars {
-				registrar.RegisterRoutes(sub)
-			}
-		})
+		router.Route(basePath, registerRoutes)
+	} else {
+		registerRoutes(router)
 	}
 
 	return router

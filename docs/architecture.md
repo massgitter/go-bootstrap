@@ -252,9 +252,14 @@ Services can provide `BasePath` either as a full URL or a relative path prefix v
 
 The helper method `NormalizedBasePath()` automatically parses full URLs, extracts the URL path component, trims trailing slashes, and guarantees a leading slash (e.g. `/v2.0/chatbirrapi/mastercard`).
 
-#### Dual Route Mounting
-To ensure compatibility with both internal Kubernetes liveness/readiness probes (which check `/live` and `/ready` directly) and external API gateway forwarding, the router mounts routes both at root and under the normalized `basePath`:
-- Direct / Internal: `GET /live`, `GET /ready`, `POST /api/v1/crypto/...`
-- Gateway Prefixed: `GET {{basePath}}/live`, `GET {{basePath}}/ready`, `POST {{basePath}}/api/v1/crypto/...`
+#### Route Mounting Under BasePath
+All HTTP routes (`/live`, `/ready`, `/crypto/...`, and module endpoints) are mounted under the configured `BasePath`:
+- When `BasePath` is configured (e.g. `/v2.0/chatbirrapi/kiosk`):
+  - `GET {{basePath}}/live`
+  - `GET {{basePath}}/ready`
+  - `POST {{basePath}}/api/v1/crypto/...`
+  - `{{basePath}}/<module-routes>`
+- When `BasePath` is empty (`""`), routes fallback to root `/` for local standalone development.
+
 
 

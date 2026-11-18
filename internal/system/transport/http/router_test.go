@@ -52,10 +52,10 @@ func TestNewRouter_WithBasePath(t *testing.T) {
 		path           string
 		expectedStatus int
 	}{
-		// Root mounts
-		{name: "root liveness", method: http.MethodGet, path: "/live", expectedStatus: http.StatusOK},
-		{name: "root readiness", method: http.MethodGet, path: "/ready", expectedStatus: http.StatusOK},
-		{name: "root dummy registrar", method: http.MethodGet, path: "/dummy", expectedStatus: http.StatusOK},
+		// Root mounts should return 404 when BasePath is configured
+		{name: "root liveness 404", method: http.MethodGet, path: "/live", expectedStatus: http.StatusNotFound},
+		{name: "root readiness 404", method: http.MethodGet, path: "/ready", expectedStatus: http.StatusNotFound},
+		{name: "root dummy registrar 404", method: http.MethodGet, path: "/dummy", expectedStatus: http.StatusNotFound},
 
 		// BasePath prefixed mounts
 		{name: "prefixed liveness", method: http.MethodGet, path: "/v2.0/chatbirrapi/mastercard/live", expectedStatus: http.StatusOK},
