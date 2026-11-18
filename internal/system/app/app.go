@@ -33,7 +33,7 @@ func New(cfg config.Config, logger *slog.Logger, build version.Info, deps Runtim
 		RateLimitStore: newRateLimitStore(deps),
 	})
 
-	serverAddr := ":8080"
+	serverAddr := cfg.HTTP.Address()
 	if len(addr) > 0 && addr[0] != "" {
 		serverAddr = addr[0]
 	}

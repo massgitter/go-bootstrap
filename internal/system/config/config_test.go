@@ -1,11 +1,13 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -626,3 +628,209 @@ func TestLoadGroupedHuluCoreApiVaultFormat(t *testing.T) {
 		t.Errorf("expected Crypto.PWDiv, got %s", cfg.Crypto.PWDiv)
 	}
 }
+
+func TestHTTPConfigAddress(t *testing.T) {
+	httpCfg := HTTPConfig{}
+
+	// 1. Explicit port provided
+	if addr := httpCfg.Address(8085); addr != ":8085" {
+		t.Errorf("expected :8085, got %s", addr)
+	}
+
+	// 2. Default when no port provided and no PORT env
+	os.Unsetenv("PORT")
+	if addr := httpCfg.Address(); addr != ":8080" {
+		t.Errorf("expected :8080, got %s", addr)
+	}
+
+	// 3. Fallback to PORT env var
+	os.Setenv("PORT", "9090")
+	defer os.Unsetenv("PORT")
+	if addr := httpCfg.Address(); addr != ":9090" {
+		t.Errorf("expected :9090, got %s", addr)
+	}
+
+	// 4. Fallback to PORT env var already prefixed with colon
+	os.Setenv("PORT", ":9091")
+	if addr := httpCfg.Address(); addr != ":9091" {
+		t.Errorf("expected :9091, got %s", addr)
+	}
+
+	// 5. Explicit port takes precedence over PORT env var
+	if addr := httpCfg.Address(8082); addr != ":8082" {
+		t.Errorf("expected :8082, got %s", addr)
+	}
+}
+
+func TestSensitiveValueRedaction(t *testing.T) {
+	// 1. Test MaskSecret helper
+	if MaskSecret("") != "" {
+		t.Errorf("expected empty string for empty secret, got %s", MaskSecret(""))
+	}
+	if MaskSecret("super-secret-password") != RedactedPlaceholder {
+		t.Errorf("expected %s for secret, got %s", RedactedPlaceholder, MaskSecret("super-secret-password"))
+	}
+
+	// 2. Test MaskURI helper
+	mongoURI := "mongodb://admin:secretPass123@mongo.internal:27017/admin?ssl=true"
+	maskedMongo := MaskURI(mongoURI)
+	if strings.Contains(maskedMongo, "secretPass123") {
+		t.Errorf("expected password to be masked, got %s", maskedMongo)
+	}
+	if !strings.Contains(maskedMongo, "mongodb://admin:******@mongo.internal:27017") {
+		t.Errorf("unexpected masked mongo URI: %s", maskedMongo)
+	}
+
+	pgURI := "postgresql://dbuser:pgPass987@postgres.internal:5432/superapp"
+	maskedPG := MaskURI(pgURI)
+	if strings.Contains(maskedPG, "pgPass987") {
+		t.Errorf("expected password to be masked, got %s", maskedPG)
+	}
+	if !strings.Contains(maskedPG, "postgresql://dbuser:******@postgres.internal:5432") {
+		t.Errorf("unexpected masked postgres URI: %s", maskedPG)
+	}
+
+	pgDSN := "host=localhost port=5432 user=postgres password=secretpass dbname=test"
+	maskedDSN := MaskURI(pgDSN)
+	if strings.Contains(maskedDSN, "secretpass") {
+		t.Errorf("expected password to be masked in DSN, got %s", maskedDSN)
+	}
+	if !strings.Contains(maskedDSN, "password=******") {
+		t.Errorf("unexpected masked DSN: %s", maskedDSN)
+	}
+
+	// 3. Test Config.Redacted()
+	rawCfg := Config{
+		Environment:     EnvironmentProduction,
+		LogLevel:        slog.LevelInfo,
+		ShutdownTimeout: 10 * time.Second,
+		HTTP: HTTPConfig{
+			ReadTimeout: 5 * time.Second,
+		},
+		Mongo: MongoConfig{
+			URI:                mongoURI,
+			Database:           "app_db",
+			EncryptedBasicAuth: "encrypted-mongo-basicauth-token",
+		},
+		Postgres: PostgresConfig{
+			URI:                pgURI,
+			Host:               "localhost",
+			Port:               5432,
+			User:               "postgres",
+			Password:           "topsecret-pg-pass",
+			Database:           "app_db",
+			EncryptedBasicAuth: "encrypted-pg-basicauth-token",
+		},
+		Auth: AuthConfig{
+			JWTSecret:          "raw-jwt-secret-key-32-chars-long!",
+			AccessTokenTTL:     time.Hour,
+			RefreshTokenTTL:    24 * time.Hour,
+			InternalSyncSecret: "raw-internal-sync-secret-value",
+		},
+		BasicAuth: BasicAuthConfig{
+			EncryptedAuth: "encrypted-basicauth-payload",
+		},
+		Cache: CacheConfig{
+			Redis: RedisConfig{
+				Address:            "localhost:6379",
+				Password:           "redis-secret-pass",
+				EncryptedBasicAuth: "encrypted-redis-basicauth",
+			},
+		},
+		Crypto: CryptoConfig{
+			PWDSecretKey: "raw-pwd-secret-key-32-chars-long!",
+			PWDiv:        "raw-pwd-iv-12",
+		},
+	}
+
+	redacted := rawCfg.Redacted()
+
+	// Verify original config was NOT mutated
+	if rawCfg.Auth.JWTSecret != "raw-jwt-secret-key-32-chars-long!" {
+		t.Errorf("original config was mutated! JWTSecret=%s", rawCfg.Auth.JWTSecret)
+	}
+	if rawCfg.Postgres.Password != "topsecret-pg-pass" {
+		t.Errorf("original config was mutated! Postgres.Password=%s", rawCfg.Postgres.Password)
+	}
+
+	// Verify redacted copy has masked values
+	if redacted.Auth.JWTSecret != RedactedPlaceholder {
+		t.Errorf("expected redacted JWTSecret, got %s", redacted.Auth.JWTSecret)
+	}
+	if redacted.Auth.InternalSyncSecret != RedactedPlaceholder {
+		t.Errorf("expected redacted InternalSyncSecret, got %s", redacted.Auth.InternalSyncSecret)
+	}
+	if redacted.Crypto.PWDSecretKey != RedactedPlaceholder {
+		t.Errorf("expected redacted PWDSecretKey, got %s", redacted.Crypto.PWDSecretKey)
+	}
+	if redacted.Crypto.PWDiv != RedactedPlaceholder {
+		t.Errorf("expected redacted PWDiv, got %s", redacted.Crypto.PWDiv)
+	}
+	if redacted.BasicAuth.EncryptedAuth != RedactedPlaceholder {
+		t.Errorf("expected redacted BasicAuth, got %s", redacted.BasicAuth.EncryptedAuth)
+	}
+	if redacted.Postgres.Password != RedactedPlaceholder {
+		t.Errorf("expected redacted Postgres password, got %s", redacted.Postgres.Password)
+	}
+	if redacted.Postgres.EncryptedBasicAuth != RedactedPlaceholder {
+		t.Errorf("expected redacted Postgres basicAuth, got %s", redacted.Postgres.EncryptedBasicAuth)
+	}
+	if strings.Contains(redacted.Postgres.URI, "pgPass987") {
+		t.Errorf("expected redacted Postgres URI, got %s", redacted.Postgres.URI)
+	}
+	if redacted.Cache.Redis.Password != RedactedPlaceholder {
+		t.Errorf("expected redacted Redis password, got %s", redacted.Cache.Redis.Password)
+	}
+	if redacted.Cache.Redis.EncryptedBasicAuth != RedactedPlaceholder {
+		t.Errorf("expected redacted Redis basicAuth, got %s", redacted.Cache.Redis.EncryptedBasicAuth)
+	}
+	if strings.Contains(redacted.Mongo.URI, "secretPass123") {
+		t.Errorf("expected redacted Mongo URI, got %s", redacted.Mongo.URI)
+	}
+
+	// 4. Test String() and GoString()
+	str := rawCfg.String()
+	goStr := rawCfg.GoString()
+	for _, secret := range []string{
+		"raw-jwt-secret-key-32-chars-long!",
+		"raw-internal-sync-secret-value",
+		"raw-pwd-secret-key-32-chars-long!",
+		"raw-pwd-iv-12",
+		"topsecret-pg-pass",
+		"pgPass987",
+		"secretPass123",
+		"redis-secret-pass",
+	} {
+		if strings.Contains(str, secret) {
+			t.Errorf("raw secret %q leaked in String(): %s", secret, str)
+		}
+		if strings.Contains(goStr, secret) {
+			t.Errorf("raw secret %q leaked in GoString(): %s", secret, goStr)
+		}
+	}
+
+	// 5. Test slog.LogValuer
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&buf, nil))
+	logger.Info("application config", "cfg", rawCfg)
+	logOutput := buf.String()
+
+	for _, secret := range []string{
+		"raw-jwt-secret-key-32-chars-long!",
+		"raw-internal-sync-secret-value",
+		"raw-pwd-secret-key-32-chars-long!",
+		"raw-pwd-iv-12",
+		"topsecret-pg-pass",
+		"pgPass987",
+		"secretPass123",
+		"redis-secret-pass",
+	} {
+		if strings.Contains(logOutput, secret) {
+			t.Errorf("raw secret %q leaked in slog output: %s", secret, logOutput)
+		}
+	}
+	if !strings.Contains(logOutput, RedactedPlaceholder) {
+		t.Errorf("expected %s in slog output, got: %s", RedactedPlaceholder, logOutput)
+	}
+}
+

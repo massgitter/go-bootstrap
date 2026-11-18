@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -42,8 +43,83 @@ type Config struct {
 	Crypto          CryptoConfig    `mapstructure:"crypto"`
 }
 
+const RedactedPlaceholder = "[REDACTED]"
+
+// MaskSecret returns RedactedPlaceholder if val is non-empty, or "" if val is empty.
+func MaskSecret(val string) string {
+	if val == "" {
+		return ""
+	}
+	return RedactedPlaceholder
+}
+
+var (
+	uriPasswordRegex = regexp.MustCompile(`(?i)(://[^:]+:)([^@]+)(@)`)
+	dsnPasswordRegex = regexp.MustCompile(`(?i)(password=)\S+`)
+)
+
+// MaskURI replaces passwords in database URIs or DSN strings with "******".
+func MaskURI(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	s := uriPasswordRegex.ReplaceAllString(raw, "${1}******${3}")
+	s = dsnPasswordRegex.ReplaceAllString(s, "${1}******")
+	return s
+}
+
+func (c Config) Redacted() Config {
+	redacted := c
+	redacted.Mongo = c.Mongo.Redacted()
+	redacted.Postgres = c.Postgres.Redacted()
+	redacted.Auth = c.Auth.Redacted()
+	redacted.BasicAuth = c.BasicAuth.Redacted()
+	redacted.Cache = c.Cache.Redacted()
+	redacted.Crypto = c.Crypto.Redacted()
+	return redacted
+}
+
+func (c Config) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("environment", c.Environment.String()),
+		slog.String("logLevel", c.LogLevel.String()),
+		slog.Duration("shutdownTimeout", c.ShutdownTimeout),
+		slog.Any("http", c.HTTP),
+		slog.Any("mongo", c.Mongo),
+		slog.Any("postgres", c.Postgres),
+		slog.Any("auth", c.Auth),
+		slog.Any("basicAuth", c.BasicAuth),
+		slog.Any("cache", c.Cache),
+		slog.Any("crypto", c.Crypto),
+	)
+}
+
+func (c Config) String() string {
+	b, err := json.Marshal(c.Redacted())
+	if err != nil {
+		return fmt.Sprintf("Config(env=%s, [REDACTED])", c.Environment)
+	}
+	return string(b)
+}
+
+func (c Config) GoString() string {
+	return c.String()
+}
+
 type BasicAuthConfig struct {
 	EncryptedAuth string `mapstructure:"basicAuth"`
+}
+
+func (b BasicAuthConfig) Redacted() BasicAuthConfig {
+	return BasicAuthConfig{
+		EncryptedAuth: MaskSecret(b.EncryptedAuth),
+	}
+}
+
+func (b BasicAuthConfig) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("basicAuth", MaskSecret(b.EncryptedAuth)),
+	)
 }
 
 type HTTPConfig struct {
@@ -54,6 +130,33 @@ type HTTPConfig struct {
 	AllowedOrigins      []string      `mapstructure:"allowedOrigins"`
 	MaxRequestBodyBytes int64         `mapstructure:"maxRequestBodyBytes"`
 	RateLimitPerMinute  int           `mapstructure:"rateLimitPerMinute"`
+}
+
+// Address builds the HTTP server listen address from the provided port,
+// falling back to the PORT environment variable or ":8080".
+func (c HTTPConfig) Address(port ...int) string {
+	if len(port) > 0 && port[0] > 0 {
+		return fmt.Sprintf(":%d", port[0])
+	}
+	if p := os.Getenv("PORT"); p != "" {
+		if !strings.HasPrefix(p, ":") {
+			return ":" + p
+		}
+		return p
+	}
+	return ":8080"
+}
+
+func (h HTTPConfig) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.Duration("readTimeout", h.ReadTimeout),
+		slog.Duration("writeTimeout", h.WriteTimeout),
+		slog.Duration("idleTimeout", h.IdleTimeout),
+		slog.Duration("readHeaderTimeout", h.ReadHeaderTimeout),
+		slog.Any("allowedOrigins", h.AllowedOrigins),
+		slog.Int64("maxRequestBodyBytes", h.MaxRequestBodyBytes),
+		slog.Int("rateLimitPerMinute", h.RateLimitPerMinute),
+	)
 }
 
 type MongoConfig struct {
@@ -72,6 +175,30 @@ type MongoConfig struct {
 	MinPoolSize            uint64        `mapstructure:"minPoolSize"`
 }
 
+func (m MongoConfig) Redacted() MongoConfig {
+	redacted := m
+	redacted.URI = MaskURI(m.URI)
+	redacted.EncryptedBasicAuth = MaskSecret(m.EncryptedBasicAuth)
+	return redacted
+}
+
+func (m MongoConfig) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("uri", MaskURI(m.URI)),
+		slog.String("database", m.Database),
+		slog.String("host", m.Host),
+		slog.String("port", m.Port),
+		slog.String("basicAuth", MaskSecret(m.EncryptedBasicAuth)),
+		slog.String("authSource", m.AuthSource),
+		slog.Duration("connectTimeout", m.ConnectTimeout),
+		slog.Duration("timeout", m.Timeout),
+		slog.Duration("serverSelectionTimeout", m.ServerSelectionTimeout),
+		slog.Duration("heartbeatInterval", m.HeartbeatInterval),
+		slog.Uint64("maxPoolSize", m.MaxPoolSize),
+		slog.Uint64("minPoolSize", m.MinPoolSize),
+	)
+}
+
 type AuthConfig struct {
 	JWTSecret          string        `mapstructure:"jwtSecret"`
 	AccessTokenTTL     time.Duration `mapstructure:"accessTokenTtl"`
@@ -79,9 +206,41 @@ type AuthConfig struct {
 	InternalSyncSecret string        `mapstructure:"internalSyncSecret"`
 }
 
+func (a AuthConfig) Redacted() AuthConfig {
+	return AuthConfig{
+		JWTSecret:          MaskSecret(a.JWTSecret),
+		AccessTokenTTL:     a.AccessTokenTTL,
+		RefreshTokenTTL:    a.RefreshTokenTTL,
+		InternalSyncSecret: MaskSecret(a.InternalSyncSecret),
+	}
+}
+
+func (a AuthConfig) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("jwtSecret", MaskSecret(a.JWTSecret)),
+		slog.Duration("accessTokenTtl", a.AccessTokenTTL),
+		slog.Duration("refreshTokenTtl", a.RefreshTokenTTL),
+		slog.String("internalSyncSecret", MaskSecret(a.InternalSyncSecret)),
+	)
+}
+
 type CacheConfig struct {
 	Redis  RedisConfig  `mapstructure:"redis"`
 	Memory MemoryConfig `mapstructure:"memory"`
+}
+
+func (c CacheConfig) Redacted() CacheConfig {
+	return CacheConfig{
+		Redis:  c.Redis.Redacted(),
+		Memory: c.Memory,
+	}
+}
+
+func (c CacheConfig) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.Any("redis", c.Redis),
+		slog.Any("memory", c.Memory),
+	)
 }
 
 type RedisConfig struct {
@@ -113,12 +272,35 @@ func (r RedisConfig) EffectiveAddress() string {
 	return "localhost:6379"
 }
 
+func (r RedisConfig) Redacted() RedisConfig {
+	redacted := r
+	redacted.Password = MaskSecret(r.Password)
+	redacted.EncryptedBasicAuth = MaskSecret(r.EncryptedBasicAuth)
+	return redacted
+}
+
+func (r RedisConfig) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("address", r.Address),
+		slog.String("host", r.Host),
+		slog.Int("port", r.Port),
+		slog.String("password", MaskSecret(r.Password)),
+		slog.String("basicAuth", MaskSecret(r.EncryptedBasicAuth)),
+		slog.Bool("sentinelEnabled", r.SentinelEnabled),
+		slog.String("masterName", r.MasterName),
+		slog.Any("sentinelAddrs", r.SentinelAddrs),
+		slog.Int("db", r.DB),
+		slog.Duration("dialTimeout", r.DialTimeout),
+		slog.Duration("readTimeout", r.ReadTimeout),
+		slog.Duration("writeTimeout", r.WriteTimeout),
+	)
+}
+
 type MemoryConfig struct {
 	Enabled    bool          `mapstructure:"enabled"`
 	DefaultTTL time.Duration `mapstructure:"defaultTTL"`
 	MaxEntries int           `mapstructure:"maxEntries"`
 }
-
 
 type PostgresConfig struct {
 	URI                string        `mapstructure:"uri"`
@@ -156,9 +338,49 @@ func (p PostgresConfig) DSN() string {
 	return dsn
 }
 
+func (p PostgresConfig) Redacted() PostgresConfig {
+	redacted := p
+	redacted.URI = MaskURI(p.URI)
+	redacted.Password = MaskSecret(p.Password)
+	redacted.EncryptedBasicAuth = MaskSecret(p.EncryptedBasicAuth)
+	return redacted
+}
+
+func (p PostgresConfig) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("uri", MaskURI(p.URI)),
+		slog.String("host", p.Host),
+		slog.Int("port", p.Port),
+		slog.String("user", p.User),
+		slog.String("password", MaskSecret(p.Password)),
+		slog.String("database", p.Database),
+		slog.String("sslMode", p.SSLMode),
+		slog.String("basicAuth", MaskSecret(p.EncryptedBasicAuth)),
+		slog.String("options", p.Options),
+		slog.Int("maxOpenConns", p.MaxOpenConns),
+		slog.Int("maxIdleConns", p.MaxIdleConns),
+		slog.Duration("connMaxLifetime", p.ConnMaxLifetime),
+		slog.Duration("connMaxIdleTime", p.ConnMaxIdleTime),
+	)
+}
+
 type CryptoConfig struct {
 	PWDSecretKey string `mapstructure:"pwdSecretKey"`
 	PWDiv        string `mapstructure:"pwdIv"`
+}
+
+func (c CryptoConfig) Redacted() CryptoConfig {
+	return CryptoConfig{
+		PWDSecretKey: MaskSecret(c.PWDSecretKey),
+		PWDiv:        MaskSecret(c.PWDiv),
+	}
+}
+
+func (c CryptoConfig) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("pwdSecretKey", MaskSecret(c.PWDSecretKey)),
+		slog.String("pwdIv", MaskSecret(c.PWDiv)),
+	)
 }
 
 // Load builds and validates the service configuration.
