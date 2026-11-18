@@ -18,6 +18,7 @@ import (
 	"go-bootstrap/internal/system/platform/httpx/middleware"
 	"go-bootstrap/internal/system/platform/persistence/mongodb"
 	"go-bootstrap/internal/system/platform/persistence/postgres"
+	"go-bootstrap/internal/system/platform/sms"
 	"go-bootstrap/internal/system/scheduler"
 	httptransport "go-bootstrap/internal/system/transport/http"
 
@@ -33,6 +34,7 @@ type RuntimeDependencies struct {
 	Scheduler     *scheduler.Scheduler
 	Authenticator *middleware.Authenticator
 	BasicAuth     func(http.Handler) http.Handler
+	SMS           sms.Sender
 	Registrars    []httptransport.Registrar
 	ShutdownFunc  []shutdownFunc
 }
@@ -56,7 +58,7 @@ func registerInfrastructureReadiness(healthService *health.Service, deps Runtime
 }
 
 func BootstrapRuntimeDependencies(ctx context.Context, cfg config.Config, logger *slog.Logger) (RuntimeDependencies, error) {
-	deps, err := BootstrapInfrastructureDependencies(ctx, cfg)
+	deps, err := BootstrapInfrastructureDependencies(ctx, cfg, logger)
 	if err != nil {
 		return RuntimeDependencies{}, err
 	}
@@ -66,8 +68,13 @@ func BootstrapRuntimeDependencies(ctx context.Context, cfg config.Config, logger
 	return deps, nil
 }
 
-func BootstrapInfrastructureDependencies(ctx context.Context, cfg config.Config) (RuntimeDependencies, error) {
+func BootstrapInfrastructureDependencies(ctx context.Context, cfg config.Config, loggers ...*slog.Logger) (RuntimeDependencies, error) {
 	deps := RuntimeDependencies{}
+
+	var appLogger = slog.Default()
+	if len(loggers) > 0 && loggers[0] != nil {
+		appLogger = loggers[0]
+	}
 
 	// 1. Connect MongoDB
 	client, err := mongodb.Connect(ctx, cfg.Mongo, cfg.Crypto.PWDSecretKey, cfg.Crypto.PWDiv)
@@ -115,6 +122,16 @@ func BootstrapInfrastructureDependencies(ctx context.Context, cfg config.Config)
 			return RuntimeDependencies{}, fmt.Errorf("bootstrap basic auth: %w", err)
 		}
 		deps.BasicAuth = basicAuthMw
+	}
+
+	// 7. SMS & Notification Gateway
+	if cfg.SMS.URL != "" {
+		deps.SMS = sms.NewClient(sms.Config{
+			URL:     cfg.SMS.URL,
+			Timeout: cfg.SMS.Timeout,
+		}, appLogger)
+	} else {
+		deps.SMS = sms.NewNoOpSender(appLogger)
 	}
 
 	return deps, nil

@@ -834,3 +834,31 @@ func TestSensitiveValueRedaction(t *testing.T) {
 	}
 }
 
+func TestSMSConfigRouting(t *testing.T) {
+	os.Setenv("DASHEN_SMS_URL", "http://sms.bank.internal:8080")
+	os.Setenv("DASHEN_SMS_TIMEOUT", "12s")
+	defer func() {
+		os.Unsetenv("DASHEN_SMS_URL")
+		os.Unsetenv("DASHEN_SMS_TIMEOUT")
+	}()
+
+	dotEnv := map[string]any{
+		"DASHEN_SMS_URL":     "http://sms.bank.internal:8080",
+		"DASHEN_SMS_TIMEOUT": "12s",
+	}
+
+	normalized := normalizeConfigInput(dotEnv)
+	smsMap, ok := normalized["sms"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected sms section in normalized map, got: %#v", normalized)
+	}
+
+	if smsMap["url"] != "http://sms.bank.internal:8080" {
+		t.Errorf("expected sms.url 'http://sms.bank.internal:8080', got %v", smsMap["url"])
+	}
+	if smsMap["timeout"] != "12s" {
+		t.Errorf("expected sms.timeout '12s', got %v", smsMap["timeout"])
+	}
+}
+
+

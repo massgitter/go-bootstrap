@@ -41,6 +41,7 @@ type Config struct {
 	BasicAuth       BasicAuthConfig `mapstructure:"basicAuth"`
 	Cache           CacheConfig     `mapstructure:"cache"`
 	Crypto          CryptoConfig    `mapstructure:"crypto"`
+	SMS             SMSConfig       `mapstructure:"sms"`
 }
 
 const RedactedPlaceholder = "[REDACTED]"
@@ -76,6 +77,7 @@ func (c Config) Redacted() Config {
 	redacted.BasicAuth = c.BasicAuth.Redacted()
 	redacted.Cache = c.Cache.Redacted()
 	redacted.Crypto = c.Crypto.Redacted()
+	redacted.SMS = c.SMS.Redacted()
 	return redacted
 }
 
@@ -91,6 +93,7 @@ func (c Config) LogValue() slog.Value {
 		slog.Any("basicAuth", c.BasicAuth),
 		slog.Any("cache", c.Cache),
 		slog.Any("crypto", c.Crypto),
+		slog.Any("sms", c.SMS),
 	)
 }
 
@@ -380,6 +383,25 @@ func (c CryptoConfig) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.String("pwdSecretKey", MaskSecret(c.PWDSecretKey)),
 		slog.String("pwdIv", MaskSecret(c.PWDiv)),
+	)
+}
+
+type SMSConfig struct {
+	URL     string        `mapstructure:"url"`
+	Timeout time.Duration `mapstructure:"timeout"`
+}
+
+func (s SMSConfig) Redacted() SMSConfig {
+	return SMSConfig{
+		URL:     MaskURI(s.URL),
+		Timeout: s.Timeout,
+	}
+}
+
+func (s SMSConfig) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("url", MaskURI(s.URL)),
+		slog.Duration("timeout", s.Timeout),
 	)
 }
 
@@ -673,6 +695,12 @@ func applyDefaults(c *Config) {
 	// Crypto Defaults
 	c.Crypto.PWDSecretKey = strings.TrimSpace(c.Crypto.PWDSecretKey)
 	c.Crypto.PWDiv = strings.TrimSpace(c.Crypto.PWDiv)
+
+	// SMS Defaults
+	c.SMS.URL = strings.TrimSpace(c.SMS.URL)
+	if c.SMS.Timeout == 0 {
+		c.SMS.Timeout = 10 * time.Second
+	}
 }
 
 
@@ -966,6 +994,12 @@ func routeFlatKey(m map[string]any, k string, v any) {
 		setPath(m, []string{"crypto", "pwdSecretKey"}, v)
 	case "PWDIV", "PWD_IV":
 		setPath(m, []string{"crypto", "pwdIv"}, v)
+
+	// SMS & Notification Gateway
+	case "DASHEN_SMS_URL", "SMS_URL", "DASHEN_SMS_BASE_URL":
+		setPath(m, []string{"sms", "url"}, v)
+	case "DASHEN_SMS_TIMEOUT", "SMS_TIMEOUT":
+		setPath(m, []string{"sms", "timeout"}, v)
 
 	default:
 		m[k] = v
