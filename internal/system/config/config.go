@@ -49,8 +49,6 @@ type BasicAuthConfig struct {
 }
 
 type HTTPConfig struct {
-	BasePath            string        `mapstructure:"HTTP_BASE_PATH"`
-	Host                string        `mapstructure:"HTTP_HOST"`
 	Port                int           `mapstructure:"HTTP_PORT"`
 	ReadTimeout         time.Duration `mapstructure:"HTTP_READ_TIMEOUT"`
 	WriteTimeout        time.Duration `mapstructure:"HTTP_WRITE_TIMEOUT"`
@@ -62,7 +60,7 @@ type HTTPConfig struct {
 }
 
 func (c HTTPConfig) Address() string {
-	return fmt.Sprintf("%s:%d", c.Host, c.Port)
+	return fmt.Sprintf(":%d", c.Port)
 }
 
 type MongoConfig struct {
@@ -171,7 +169,7 @@ type CryptoConfig struct {
 }
 
 // Load builds and validates the service configuration.
-// If VAULT_PATH_CARD (or VAULT_PATH / VAULT_PATH_LC / VAULT_PATH_CLW) is set, config is loaded from Vault.
+// If VAULT_PATH_CARD is set, config is loaded from Vault.
 // Otherwise, it loads from process environment and .env.
 func Load() (*Config, error) {
 	viper.Reset()
@@ -182,15 +180,6 @@ func Load() (*Config, error) {
 	VaultAddress := viper.GetString("VAULT_ADDR")
 	VaultToken := viper.GetString("VAULT_TOKEN")
 	VaultPath := viper.GetString("VAULT_PATH_CARD")
-	if VaultPath == "" {
-		VaultPath = viper.GetString("VAULT_PATH")
-	}
-	if VaultPath == "" {
-		VaultPath = viper.GetString("VAULT_PATH_LC")
-	}
-	if VaultPath == "" {
-		VaultPath = viper.GetString("VAULT_PATH_CLW")
-	}
 
 	if VaultPath != "" {
 		if VaultAddress == "" {
@@ -259,12 +248,6 @@ func (c Config) Validate() error {
 		problems = append(problems, err.Error())
 	}
 
-	if strings.TrimSpace(c.HTTP.Host) == "" {
-		problems = append(problems, "http host must not be empty")
-	}
-	if c.HTTP.BasePath != "" && !strings.HasPrefix(c.HTTP.BasePath, "/") {
-		problems = append(problems, "http base path must start with / when set")
-	}
 	if c.HTTP.Port < 1 || c.HTTP.Port > 65535 {
 		problems = append(problems, "http port must be between 1 and 65535")
 	}
@@ -362,10 +345,6 @@ func applyDefaults(c *Config) {
 	}
 
 	// HTTP Defaults
-	c.HTTP.Host = strings.TrimSpace(c.HTTP.Host)
-	if c.HTTP.Host == "" {
-		c.HTTP.Host = "0.0.0.0"
-	}
 	if c.HTTP.Port == 0 {
 		c.HTTP.Port = 8080
 	}
@@ -387,7 +366,6 @@ func applyDefaults(c *Config) {
 	if c.HTTP.RateLimitPerMinute <= 0 {
 		c.HTTP.RateLimitPerMinute = 600
 	}
-	c.HTTP.BasePath = normalizeBasePath(c.HTTP.BasePath)
 
 	// Mongo Defaults
 	c.Mongo.URI = strings.TrimSpace(c.Mongo.URI)
@@ -662,16 +640,7 @@ func parseOptionalDotEnvFile(path string) (map[string]string, error) {
 
 
 
-func normalizeBasePath(value string) string {
-	value = strings.TrimSpace(value)
-	if value == "" || value == "/" {
-		return ""
-	}
-	if !strings.HasPrefix(value, "/") {
-		value = "/" + value
-	}
-	return strings.TrimRight(value, "/")
-}
+
 
 func splitComma(s string) []string {
 	if s == "" {

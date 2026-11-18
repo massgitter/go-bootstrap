@@ -16,7 +16,6 @@ func TestConfigValidation(t *testing.T) {
 		Environment:     EnvironmentDevelopment,
 		ShutdownTimeout: 5 * time.Second,
 		HTTP: HTTPConfig{
-			Host:                "0.0.0.0",
 			Port:                8080,
 			ReadTimeout:         5 * time.Second,
 			WriteTimeout:        5 * time.Second,
@@ -274,7 +273,6 @@ func TestLoadVaultNestedFormat(t *testing.T) {
 					"SHUTDOWN_TIMEOUT": "15s",
 					"HTTP": map[string]any{
 						"PORT": 9000,
-						"HOST": "0.0.0.0",
 					},
 					"MONGODB": map[string]any{
 						"URL":    "mongodb://nested-mongo:27017",
@@ -300,7 +298,7 @@ func TestLoadVaultNestedFormat(t *testing.T) {
 
 	t.Setenv("VAULT_ADDR", server.URL)
 	t.Setenv("VAULT_TOKEN", "mock-nested-token")
-	t.Setenv("VAULT_PATH", "secret/data/modern")
+	t.Setenv("VAULT_PATH_CARD", "secret/data/modern")
 	t.Setenv("VAULT_ENCRYPTION_PATH", "")
 
 	cfg, err := Load()
@@ -420,7 +418,7 @@ func TestSharedProductionSecretWithoutServiceName(t *testing.T) {
 
 	t.Setenv("VAULT_ADDR", server.URL)
 	t.Setenv("VAULT_TOKEN", "shared-token")
-	t.Setenv("VAULT_PATH", "secret/data/shared-banking-cluster")
+	t.Setenv("VAULT_PATH_CARD", "secret/data/shared-banking-cluster")
 	t.Setenv("VAULT_ENCRYPTION_PATH", "")
 
 	cfg, err := Load()

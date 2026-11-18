@@ -52,19 +52,8 @@ func NewRouter(deps Dependencies) http.Handler {
 		writeJSON(w, status, report)
 	})
 
-	var mount chi.Router = router
-	if deps.Config.HTTP.BasePath != "" {
-		router.Route(deps.Config.HTTP.BasePath, func(r chi.Router) {
-			mount = r
-			for _, registrar := range deps.Registrars {
-				registrar.RegisterRoutes(mount)
-			}
-		})
-		return router
-	}
-
 	for _, registrar := range deps.Registrars {
-		registrar.RegisterRoutes(mount)
+		registrar.RegisterRoutes(router)
 	}
 	return router
 }
