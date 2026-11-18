@@ -11,14 +11,12 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"math"
 	"net/http"
 	"os"
 	"reflect"
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/go-viper/mapstructure/v2"
 	"github.com/spf13/viper"
@@ -32,73 +30,73 @@ var vaultHTTPClient = &http.Client{
 }
 
 type Config struct {
-	Environment     Environment     `mapstructure:"NODE_ENV"`
-	LogLevel        slog.Level      `mapstructure:"LOG_LEVEL"`
-	ShutdownTimeout time.Duration   `mapstructure:"SHUTDOWN_TIMEOUT"`
-	HTTP            HTTPConfig      `mapstructure:",squash"`
-	Mongo           MongoConfig     `mapstructure:",squash"`
-	Postgres        PostgresConfig  `mapstructure:",squash"`
-	Auth            AuthConfig      `mapstructure:",squash"`
-	BasicAuth       BasicAuthConfig `mapstructure:",squash"`
-	Cache           CacheConfig     `mapstructure:",squash"`
-	Crypto          CryptoConfig    `mapstructure:",squash"`
+	Environment     Environment     `mapstructure:"environment"`
+	LogLevel        slog.Level      `mapstructure:"logLevel"`
+	ShutdownTimeout time.Duration   `mapstructure:"shutdownTimeout"`
+	HTTP            HTTPConfig      `mapstructure:"http"`
+	Mongo           MongoConfig     `mapstructure:"mongo"`
+	Postgres        PostgresConfig  `mapstructure:"postgres"`
+	Auth            AuthConfig      `mapstructure:"auth"`
+	BasicAuth       BasicAuthConfig `mapstructure:"basicAuth"`
+	Cache           CacheConfig     `mapstructure:"cache"`
+	Crypto          CryptoConfig    `mapstructure:"crypto"`
 }
 
 type BasicAuthConfig struct {
-	EncryptedAuth string `mapstructure:"BASIC_BASICAUTH"`
+	EncryptedAuth string `mapstructure:"basicAuth"`
 }
 
 type HTTPConfig struct {
-	ReadTimeout         time.Duration `mapstructure:"HTTP_READ_TIMEOUT"`
-	WriteTimeout        time.Duration `mapstructure:"HTTP_WRITE_TIMEOUT"`
-	IdleTimeout         time.Duration `mapstructure:"HTTP_IDLE_TIMEOUT"`
-	ReadHeaderTimeout   time.Duration `mapstructure:"HTTP_READ_HEADER_TIMEOUT"`
-	AllowedOrigins      []string      `mapstructure:"HTTP_ALLOWED_ORIGINS"`
-	MaxRequestBodyBytes int64         `mapstructure:"HTTP_MAX_REQUEST_BODY_BYTES"`
-	RateLimitPerMinute  int           `mapstructure:"HTTP_RATE_LIMIT_PER_MINUTE"`
+	ReadTimeout         time.Duration `mapstructure:"readTimeout"`
+	WriteTimeout        time.Duration `mapstructure:"writeTimeout"`
+	IdleTimeout         time.Duration `mapstructure:"idleTimeout"`
+	ReadHeaderTimeout   time.Duration `mapstructure:"readHeaderTimeout"`
+	AllowedOrigins      []string      `mapstructure:"allowedOrigins"`
+	MaxRequestBodyBytes int64         `mapstructure:"maxRequestBodyBytes"`
+	RateLimitPerMinute  int           `mapstructure:"rateLimitPerMinute"`
 }
 
 type MongoConfig struct {
-	URI                    string        `mapstructure:"MONGODB_URL"`
-	Database               string        `mapstructure:"MONGODB_DBNAME"`
-	Host                   string        `mapstructure:"MONGODB_HOST"`
-	Port                   string        `mapstructure:"MONGODB_PORT"`
-	EncryptedBasicAuth     string        `mapstructure:"MONGODB_BASICAUTH"`
-	AuthSource             string        `mapstructure:"MONGODB_AUTHSOURCE"`
-	Options                string        `mapstructure:"MONGODB_OPTIONS"`
-	ConnectTimeout         time.Duration `mapstructure:"MONGO_CONNECT_TIMEOUT"`
-	Timeout                time.Duration `mapstructure:"MONGO_TIMEOUT"`
-	ServerSelectionTimeout time.Duration `mapstructure:"MONGO_SERVER_SELECTION_TIMEOUT"`
-	HeartbeatInterval      time.Duration `mapstructure:"MONGO_HEARTBEAT_INTERVAL"`
-	MaxPoolSize            uint64        `mapstructure:"MONGO_MAX_POOL_SIZE"`
-	MinPoolSize            uint64        `mapstructure:"MONGO_MIN_POOL_SIZE"`
+	URI                    string        `mapstructure:"uri"`
+	Database               string        `mapstructure:"database"`
+	Host                   string        `mapstructure:"host"`
+	Port                   string        `mapstructure:"port"`
+	EncryptedBasicAuth     string        `mapstructure:"basicAuth"`
+	AuthSource             string        `mapstructure:"authSource"`
+	Options                string        `mapstructure:"options"`
+	ConnectTimeout         time.Duration `mapstructure:"connectTimeout"`
+	Timeout                time.Duration `mapstructure:"timeout"`
+	ServerSelectionTimeout time.Duration `mapstructure:"serverSelectionTimeout"`
+	HeartbeatInterval      time.Duration `mapstructure:"heartbeatInterval"`
+	MaxPoolSize            uint64        `mapstructure:"maxPoolSize"`
+	MinPoolSize            uint64        `mapstructure:"minPoolSize"`
 }
 
 type AuthConfig struct {
-	JWTSecret          string        `mapstructure:"_JWTSECRET"`
-	AccessTokenTTL     time.Duration `mapstructure:"AUTH_ACCESS_TOKEN_TTL"`
-	RefreshTokenTTL    time.Duration `mapstructure:"AUTH_REFRESH_TOKEN_TTL"`
-	InternalSyncSecret string        `mapstructure:"AUTH_INTERNAL_SYNC_SECRET"`
+	JWTSecret          string        `mapstructure:"jwtSecret"`
+	AccessTokenTTL     time.Duration `mapstructure:"accessTokenTtl"`
+	RefreshTokenTTL    time.Duration `mapstructure:"refreshTokenTtl"`
+	InternalSyncSecret string        `mapstructure:"internalSyncSecret"`
 }
 
 type CacheConfig struct {
-	Redis  RedisConfig  `mapstructure:",squash"`
-	Memory MemoryConfig `mapstructure:",squash"`
+	Redis  RedisConfig  `mapstructure:"redis"`
+	Memory MemoryConfig `mapstructure:"memory"`
 }
 
 type RedisConfig struct {
-	Address            string        `mapstructure:"CACHE_REDIS_ADDRESS"`
-	Host               string        `mapstructure:"REDIS_HOST"`
-	Port               int           `mapstructure:"REDIS_PORT"`
-	Password           string        `mapstructure:"REDIS_PASSWORD"`
-	EncryptedBasicAuth string        `mapstructure:"REDIS_BASICAUTH"`
-	SentinelEnabled    bool          `mapstructure:"REDIS_SENTINEL_ENABLED"`
-	MasterName         string        `mapstructure:"REDIS_MASTER_NAME"`
-	SentinelAddrs      []string      `mapstructure:"REDIS_SENTINEL_ADDRS"`
-	DB                 int           `mapstructure:"REDIS_DB"`
-	DialTimeout        time.Duration `mapstructure:"REDIS_DIAL_TIMEOUT"`
-	ReadTimeout        time.Duration `mapstructure:"REDIS_READ_TIMEOUT"`
-	WriteTimeout       time.Duration `mapstructure:"REDIS_WRITE_TIMEOUT"`
+	Address            string        `mapstructure:"address"`
+	Host               string        `mapstructure:"host"`
+	Port               int           `mapstructure:"port"`
+	Password           string        `mapstructure:"password"`
+	EncryptedBasicAuth string        `mapstructure:"basicAuth"`
+	SentinelEnabled    bool          `mapstructure:"sentinelEnabled"`
+	MasterName         string        `mapstructure:"masterName"`
+	SentinelAddrs      []string      `mapstructure:"sentinelAddrs"`
+	DB                 int           `mapstructure:"db"`
+	DialTimeout        time.Duration `mapstructure:"dialTimeout"`
+	ReadTimeout        time.Duration `mapstructure:"readTimeout"`
+	WriteTimeout       time.Duration `mapstructure:"writeTimeout"`
 }
 
 func (r RedisConfig) EffectiveAddress() string {
@@ -116,26 +114,26 @@ func (r RedisConfig) EffectiveAddress() string {
 }
 
 type MemoryConfig struct {
-	Enabled    bool          `mapstructure:"CACHE_MEMORY_ENABLED"`
-	DefaultTTL time.Duration `mapstructure:"CACHE_MEMORY_DEFAULT_TTL"`
-	MaxEntries int           `mapstructure:"CACHE_MEMORY_MAX_ENTRIES"`
+	Enabled    bool          `mapstructure:"enabled"`
+	DefaultTTL time.Duration `mapstructure:"defaultTTL"`
+	MaxEntries int           `mapstructure:"maxEntries"`
 }
 
 
 type PostgresConfig struct {
-	URI                string        `mapstructure:"PG_URI"`
-	Host               string        `mapstructure:"POSTGRES_DATABASE_HOST"`
-	Port               int           `mapstructure:"POSTGRES_DATABASE_PORT"`
-	User               string        `mapstructure:"POSTGRES_DATABASE_USER"`
-	Password           string        `mapstructure:"POSTGRES_DATABASE_PASSWORD"`
-	Database           string        `mapstructure:"POSTGRES_DATABASE_NAME"`
-	SSLMode            string        `mapstructure:"POSTGRES_SSLMODE"`
-	EncryptedBasicAuth string        `mapstructure:"POSTGRES_DATABASE_BASICAUTH"`
-	Options            string        `mapstructure:"POSTGRES_OPTIONS"`
-	MaxOpenConns       int           `mapstructure:"DB_MAX_OPEN_CONNS"`
-	MaxIdleConns       int           `mapstructure:"DB_MAX_IDLE_CONNS"`
-	ConnMaxLifetime    time.Duration `mapstructure:"DB_CONN_MAX_LIFETIME"`
-	ConnMaxIdleTime    time.Duration `mapstructure:"DB_CONN_MAX_IDLE_TIME"`
+	URI                string        `mapstructure:"uri"`
+	Host               string        `mapstructure:"host"`
+	Port               int           `mapstructure:"port"`
+	User               string        `mapstructure:"user"`
+	Password           string        `mapstructure:"password"`
+	Database           string        `mapstructure:"database"`
+	SSLMode            string        `mapstructure:"sslMode"`
+	EncryptedBasicAuth string        `mapstructure:"basicAuth"`
+	Options            string        `mapstructure:"options"`
+	MaxOpenConns       int           `mapstructure:"maxOpenConns"`
+	MaxIdleConns       int           `mapstructure:"maxIdleConns"`
+	ConnMaxLifetime    time.Duration `mapstructure:"connMaxLifetime"`
+	ConnMaxIdleTime    time.Duration `mapstructure:"connMaxIdleTime"`
 }
 
 func (p PostgresConfig) DSN() string {
@@ -159,8 +157,8 @@ func (p PostgresConfig) DSN() string {
 }
 
 type CryptoConfig struct {
-	PWDSecretKey string `mapstructure:"PWDSecretKey"`
-	PWDiv        string `mapstructure:"PWDiv"`
+	PWDSecretKey string `mapstructure:"pwdSecretKey"`
+	PWDiv        string `mapstructure:"pwdIv"`
 }
 
 // Load builds and validates the service configuration.
@@ -189,41 +187,33 @@ func Load() (*Config, error) {
 			return nil, fmt.Errorf("read vault main path %s: %w", VaultPath, err)
 		}
 
-		vaultEnvMap := flattenVaultData(vaultData)
-
 		VaultEncryptionPath := viper.GetString("VAULT_ENCRYPTION_PATH")
-		encEnvMap := make(map[string]string)
 		if VaultEncryptionPath != "" {
 			encData, err := readVaultSecretMap(VaultAddress, VaultEncryptionPath, VaultToken)
 			if err != nil {
 				return nil, fmt.Errorf("read vault encryption path %s: %w", VaultEncryptionPath, err)
 			}
-			encEnvMap = flattenVaultData(encData)
+			mergeAnyMaps(vaultData, encData)
 		}
 
 		dotEnvValues, _ := parseOptionalDotEnvFile(".env")
-		mergedEnv := make(map[string]string)
+		mergedMap := make(map[string]any)
 		for k, v := range dotEnvValues {
-			mergedEnv[k] = v
+			mergedMap[k] = v
 		}
 		for _, entry := range os.Environ() {
 			parts := strings.SplitN(entry, "=", 2)
 			if len(parts) == 2 && parts[1] != "" {
-				mergedEnv[parts[0]] = parts[1]
+				mergedMap[parts[0]] = parts[1]
 			}
 		}
-		for k, v := range vaultEnvMap {
-			mergedEnv[k] = v
-		}
-		for k, v := range encEnvMap {
-			mergedEnv[k] = v
-		}
+		mergeAnyMaps(mergedMap, vaultData)
 
-		return buildConfigFromMap(mergedEnv)
+		return buildConfigFromMap(mergedMap)
 	}
 
 	dotEnvValues, _ := parseOptionalDotEnvFile(".env")
-	envMap := make(map[string]string)
+	envMap := make(map[string]any)
 	for k, v := range dotEnvValues {
 		envMap[k] = v
 	}
@@ -313,7 +303,7 @@ func (c Config) Validate() error {
 	return nil
 }
 
-func buildConfigFromMap(m map[string]string) (*Config, error) {
+func buildConfigFromMap(m any) (*Config, error) {
 	var cfg Config
 	if err := Decode(m, &cfg); err != nil {
 		return nil, fmt.Errorf("decode config: %w", err)
@@ -513,86 +503,326 @@ func readVaultSecretMap(address, path, token string) (map[string]any, error) {
 	return envelope.Data, nil
 }
 
-func flattenVaultData(data map[string]any) map[string]string {
-	result := make(map[string]string)
-	flattenVaultDataRecursive(data, "", result)
+func mergeAnyMaps(dst map[string]any, src map[string]any) {
+	for k, v := range src {
+		if srcMap, ok := toMapStringAny(v); ok {
+			if dstMap, ok := toMapStringAny(dst[k]); ok {
+				mergeAnyMaps(dstMap, srcMap)
+				dst[k] = dstMap
+				continue
+			}
+		}
+		dst[k] = v
+	}
+}
+
+func toMapStringAny(val any) (map[string]any, bool) {
+	if val == nil {
+		return nil, false
+	}
+	switch m := val.(type) {
+	case map[string]any:
+		return m, true
+	case map[string]string:
+		res := make(map[string]any, len(m))
+		for k, v := range m {
+			res[k] = v
+		}
+		return res, true
+	default:
+		v := reflect.ValueOf(val)
+		if v.Kind() == reflect.Map {
+			res := make(map[string]any)
+			for _, key := range v.MapKeys() {
+				res[fmt.Sprintf("%v", key.Interface())] = v.MapIndex(key).Interface()
+			}
+			return res, true
+		}
+		return nil, false
+	}
+}
+
+func setPath(m map[string]any, parts []string, val any) {
+	curr := m
+	for i := 0; i < len(parts)-1; i++ {
+		key := parts[i]
+		next, ok := curr[key].(map[string]any)
+		if !ok {
+			next = make(map[string]any)
+			curr[key] = next
+		}
+		curr = next
+	}
+	last := parts[len(parts)-1]
+	curr[last] = val
+}
+
+func normalizeConfigInput(input any) map[string]any {
+	result := make(map[string]any)
+	if input == nil {
+		return result
+	}
+
+	rawMap, ok := toMapStringAny(input)
+	if !ok {
+		return result
+	}
+
+	for k, v := range rawMap {
+		// If v is a nested map, normalize child and merge under section
+		if nestedMap, ok := toMapStringAny(v); ok {
+			normalizedChild := normalizeConfigChildMap(nestedMap)
+			sectionKey := normalizeSectionKey(k)
+			if existingSection, ok := result[sectionKey].(map[string]any); ok {
+				mergeAnyMaps(existingSection, normalizedChild)
+			} else {
+				result[sectionKey] = normalizedChild
+			}
+			continue
+		}
+
+		// If k contains a dot, e.g. "http.readTimeout"
+		if strings.Contains(k, ".") {
+			parts := strings.Split(k, ".")
+			for i := 0; i < len(parts)-1; i++ {
+				parts[i] = normalizeSectionKey(parts[i])
+			}
+			setPath(result, parts, v)
+			continue
+		}
+
+		// Handle flat environment-style keys
+		routeFlatKey(result, k, v)
+	}
+
 	return result
 }
 
-func flattenVaultDataRecursive(data map[string]any, prefix string, result map[string]string) {
-	for k, v := range data {
-		if v == nil {
-			continue
-		}
-		if nestedMap, ok := v.(map[string]any); ok {
-			newPrefix := k
-			if prefix != "" {
-				newPrefix = prefix + "_" + k
-			}
-			flattenVaultDataRecursive(nestedMap, newPrefix, result)
-			continue
-		}
-
-		key := k
-		if prefix != "" {
-			key = prefix + "_" + k
-		}
-
-		var strVal string
-		switch val := v.(type) {
-		case string:
-			strVal = val
-		case bool:
-			strVal = strconv.FormatBool(val)
-		case float64:
-			if val == math.Floor(val) {
-				strVal = strconv.FormatInt(int64(val), 10)
-			} else {
-				strVal = strconv.FormatFloat(val, 'f', -1, 64)
-			}
-		case int:
-			strVal = strconv.Itoa(val)
-		case int64:
-			strVal = strconv.FormatInt(val, 10)
-		default:
-			if b, err := json.Marshal(val); err == nil {
-				strVal = string(b)
-			} else {
-				strVal = fmt.Sprintf("%v", val)
-			}
-		}
-
-		result[key] = strVal
-		upperKey := strings.ToUpper(key)
-		result[upperKey] = strVal
-		snakeUpper := camelToSnakeUpper(key)
-		if snakeUpper != upperKey {
-			result[snakeUpper] = strVal
-		}
+func normalizeSectionKey(key string) string {
+	lower := strings.ToLower(key)
+	switch lower {
+	case "mongodb":
+		return "mongo"
+	case "basicauth", "basic_auth":
+		return "basicAuth"
+	default:
+		return lower
 	}
 }
 
-func camelToSnakeUpper(s string) string {
-	var b strings.Builder
-	runes := []rune(s)
-	for i, r := range runes {
-		if r >= 'A' && r <= 'Z' {
-			if i > 0 && runes[i-1] != '_' {
-				prevIsLower := runes[i-1] >= 'a' && runes[i-1] <= 'z'
-				nextIsLower := i+1 < len(runes) && runes[i+1] >= 'a' && runes[i+1] <= 'z'
-				prevIsUpper := runes[i-1] >= 'A' && runes[i-1] <= 'Z'
-				if prevIsLower || (prevIsUpper && nextIsLower) {
-					b.WriteRune('_')
+func normalizeConfigChildMap(raw map[string]any) map[string]any {
+	child := make(map[string]any)
+	for k, v := range raw {
+		if nested, ok := toMapStringAny(v); ok {
+			child[normalizeSectionKey(k)] = normalizeConfigChildMap(nested)
+		} else {
+			key := k
+			upper := strings.ToUpper(k)
+			switch upper {
+			case "URL", "URI":
+				key = "uri"
+			case "DBNAME", "DB_NAME", "DATABASE", "DATABASE_NAME":
+				key = "database"
+			case "DATABASE_HOST", "DB_HOST", "HOST":
+				key = "host"
+			case "DATABASE_PORT", "DB_PORT", "PORT":
+				key = "port"
+			case "DATABASE_USER", "DB_USER", "USER":
+				key = "user"
+			case "DATABASE_PASSWORD", "DB_PASSWORD", "PASSWORD":
+				key = "password"
+			case "DATABASE_BASICAUTH", "DB_BASICAUTH", "BASICAUTH", "BASIC_AUTH", "ENCRYPTEDBASICAUTH", "ENCRYPTEDAUTH":
+				key = "basicAuth"
+			case "SSLMODE", "SSL_MODE":
+				key = "sslMode"
+			case "ADDRESS", "ADDR":
+				key = "address"
+			case "PWDIV", "PWD_IV":
+				key = "pwdIv"
+			case "PWDSECRETKEY", "PWD_SECRET_KEY":
+				key = "pwdSecretKey"
+			default:
+				if strings.Contains(k, "_") {
+					key = snakeToCamel(k)
+				}
+				if strings.EqualFold(key, "encryptedBasicAuth") || strings.EqualFold(key, "encryptedAuth") {
+					key = "basicAuth"
+				}
+				if strings.EqualFold(key, "pwdiv") {
+					key = "pwdIv"
+				}
+				if strings.EqualFold(key, "pwdsecretkey") {
+					key = "pwdSecretKey"
 				}
 			}
-			b.WriteRune(r)
-		} else if r == '-' || r == '.' {
-			b.WriteRune('_')
+			child[key] = v
+		}
+	}
+	return child
+}
+
+func snakeToCamel(s string) string {
+	if !strings.Contains(s, "_") {
+		return s
+	}
+	parts := strings.Split(s, "_")
+	var b strings.Builder
+	for i, part := range parts {
+		if part == "" {
+			continue
+		}
+		if i == 0 {
+			b.WriteString(strings.ToLower(part))
 		} else {
-			b.WriteRune(unicode.ToUpper(r))
+			r := []rune(part)
+			b.WriteString(strings.ToUpper(string(r[0])))
+			if len(r) > 1 {
+				b.WriteString(strings.ToLower(string(r[1:])))
+			}
 		}
 	}
 	return b.String()
+}
+
+func routeFlatKey(m map[string]any, k string, v any) {
+	upper := strings.ToUpper(k)
+	switch upper {
+	case "NODE_ENV", "ENVIRONMENT":
+		m["environment"] = v
+	case "LOG_LEVEL", "LOGLEVEL":
+		m["logLevel"] = v
+	case "SHUTDOWN_TIMEOUT", "SHUTDOWNTIMEOUT":
+		m["shutdownTimeout"] = v
+
+	// HTTP
+	case "HTTP_READ_TIMEOUT", "HTTP_READTIMEOUT":
+		setPath(m, []string{"http", "readTimeout"}, v)
+	case "HTTP_WRITE_TIMEOUT", "HTTP_WRITETIMEOUT":
+		setPath(m, []string{"http", "writeTimeout"}, v)
+	case "HTTP_IDLE_TIMEOUT", "HTTP_IDLETIMEOUT":
+		setPath(m, []string{"http", "idleTimeout"}, v)
+	case "HTTP_READ_HEADER_TIMEOUT", "HTTP_READHEADERTIMEOUT":
+		setPath(m, []string{"http", "readHeaderTimeout"}, v)
+	case "HTTP_ALLOWED_ORIGINS", "HTTP_ALLOWEDORIGINS":
+		setPath(m, []string{"http", "allowedOrigins"}, v)
+	case "HTTP_MAX_REQUEST_BODY_BYTES", "HTTP_MAXREQUESTBODYBYTES":
+		setPath(m, []string{"http", "maxRequestBodyBytes"}, v)
+	case "HTTP_RATE_LIMIT_PER_MINUTE", "HTTP_RATELIMITPERMINUTE":
+		setPath(m, []string{"http", "rateLimitPerMinute"}, v)
+
+	// Mongo
+	case "MONGODB_URL", "MONGO_URI", "MONGO_URL", "MONGODB_URI":
+		setPath(m, []string{"mongo", "uri"}, v)
+	case "MONGODB_DBNAME", "MONGO_DATABASE", "MONGODB_DATABASE":
+		setPath(m, []string{"mongo", "database"}, v)
+	case "MONGODB_HOST", "MONGO_HOST":
+		setPath(m, []string{"mongo", "host"}, v)
+	case "MONGODB_PORT", "MONGO_PORT":
+		setPath(m, []string{"mongo", "port"}, v)
+	case "MONGODB_BASICAUTH", "MONGO_BASICAUTH":
+		setPath(m, []string{"mongo", "basicAuth"}, v)
+	case "MONGODB_AUTHSOURCE", "MONGO_AUTHSOURCE":
+		setPath(m, []string{"mongo", "authSource"}, v)
+	case "MONGODB_OPTIONS", "MONGO_OPTIONS":
+		setPath(m, []string{"mongo", "options"}, v)
+	case "MONGO_CONNECT_TIMEOUT", "MONGODB_CONNECT_TIMEOUT":
+		setPath(m, []string{"mongo", "connectTimeout"}, v)
+	case "MONGO_TIMEOUT", "MONGODB_TIMEOUT":
+		setPath(m, []string{"mongo", "timeout"}, v)
+	case "MONGO_SERVER_SELECTION_TIMEOUT", "MONGODB_SERVER_SELECTION_TIMEOUT":
+		setPath(m, []string{"mongo", "serverSelectionTimeout"}, v)
+	case "MONGO_HEARTBEAT_INTERVAL", "MONGODB_HEARTBEAT_INTERVAL":
+		setPath(m, []string{"mongo", "heartbeatInterval"}, v)
+	case "MONGO_MAX_POOL_SIZE", "MONGODB_MAX_POOL_SIZE":
+		setPath(m, []string{"mongo", "maxPoolSize"}, v)
+	case "MONGO_MIN_POOL_SIZE", "MONGODB_MIN_POOL_SIZE":
+		setPath(m, []string{"mongo", "minPoolSize"}, v)
+
+	// Postgres
+	case "PG_URI", "POSTGRES_URI":
+		setPath(m, []string{"postgres", "uri"}, v)
+	case "POSTGRES_DATABASE_HOST", "POSTGRES_HOST":
+		setPath(m, []string{"postgres", "host"}, v)
+	case "POSTGRES_DATABASE_PORT", "POSTGRES_PORT":
+		setPath(m, []string{"postgres", "port"}, v)
+	case "POSTGRES_DATABASE_USER", "POSTGRES_USER":
+		setPath(m, []string{"postgres", "user"}, v)
+	case "POSTGRES_DATABASE_PASSWORD", "POSTGRES_PASSWORD":
+		setPath(m, []string{"postgres", "password"}, v)
+	case "POSTGRES_DATABASE_NAME", "POSTGRES_DATABASE":
+		setPath(m, []string{"postgres", "database"}, v)
+	case "POSTGRES_SSLMODE":
+		setPath(m, []string{"postgres", "sslMode"}, v)
+	case "POSTGRES_DATABASE_BASICAUTH", "POSTGRES_BASICAUTH":
+		setPath(m, []string{"postgres", "basicAuth"}, v)
+	case "POSTGRES_OPTIONS":
+		setPath(m, []string{"postgres", "options"}, v)
+	case "DB_MAX_OPEN_CONNS":
+		setPath(m, []string{"postgres", "maxOpenConns"}, v)
+	case "DB_MAX_IDLE_CONNS":
+		setPath(m, []string{"postgres", "maxIdleConns"}, v)
+	case "DB_CONN_MAX_LIFETIME":
+		setPath(m, []string{"postgres", "connMaxLifetime"}, v)
+	case "DB_CONN_MAX_IDLE_TIME":
+		setPath(m, []string{"postgres", "connMaxIdleTime"}, v)
+
+	// Auth
+	case "_JWTSECRET", "JWT_SECRET", "AUTH_JWT_SECRET":
+		setPath(m, []string{"auth", "jwtSecret"}, v)
+	case "AUTH_ACCESS_TOKEN_TTL":
+		setPath(m, []string{"auth", "accessTokenTtl"}, v)
+	case "AUTH_REFRESH_TOKEN_TTL":
+		setPath(m, []string{"auth", "refreshTokenTtl"}, v)
+	case "AUTH_INTERNAL_SYNC_SECRET":
+		setPath(m, []string{"auth", "internalSyncSecret"}, v)
+
+	// BasicAuth
+	case "BASIC_BASICAUTH":
+		setPath(m, []string{"basicAuth", "basicAuth"}, v)
+
+	// Redis
+	case "CACHE_REDIS_ADDRESS", "REDIS_ADDRESS":
+		setPath(m, []string{"cache", "redis", "address"}, v)
+	case "REDIS_HOST":
+		setPath(m, []string{"cache", "redis", "host"}, v)
+	case "REDIS_PORT":
+		setPath(m, []string{"cache", "redis", "port"}, v)
+	case "REDIS_PASSWORD":
+		setPath(m, []string{"cache", "redis", "password"}, v)
+	case "REDIS_BASICAUTH":
+		setPath(m, []string{"cache", "redis", "basicAuth"}, v)
+	case "REDIS_SENTINEL_ENABLED":
+		setPath(m, []string{"cache", "redis", "sentinelEnabled"}, v)
+	case "REDIS_MASTER_NAME":
+		setPath(m, []string{"cache", "redis", "masterName"}, v)
+	case "REDIS_SENTINEL_ADDRS":
+		setPath(m, []string{"cache", "redis", "sentinelAddrs"}, v)
+	case "REDIS_DB":
+		setPath(m, []string{"cache", "redis", "db"}, v)
+	case "REDIS_DIAL_TIMEOUT":
+		setPath(m, []string{"cache", "redis", "dialTimeout"}, v)
+	case "REDIS_READ_TIMEOUT":
+		setPath(m, []string{"cache", "redis", "readTimeout"}, v)
+	case "REDIS_WRITE_TIMEOUT":
+		setPath(m, []string{"cache", "redis", "writeTimeout"}, v)
+
+	// Memory Cache
+	case "CACHE_MEMORY_ENABLED":
+		setPath(m, []string{"cache", "memory", "enabled"}, v)
+	case "CACHE_MEMORY_DEFAULT_TTL":
+		setPath(m, []string{"cache", "memory", "defaultTTL"}, v)
+	case "CACHE_MEMORY_MAX_ENTRIES":
+		setPath(m, []string{"cache", "memory", "maxEntries"}, v)
+
+	// Crypto
+	case "PWDSECRETKEY", "PWD_SECRET_KEY":
+		setPath(m, []string{"crypto", "pwdSecretKey"}, v)
+	case "PWDIV", "PWD_IV":
+		setPath(m, []string{"crypto", "pwdIv"}, v)
+
+	default:
+		m[k] = v
+	}
 }
 
 
@@ -662,6 +892,7 @@ func parseLogLevelValue(name, value string) (slog.Level, error) {
 // Decode decodes a map or struct into a target destination using mapstructure tags.
 // It supports weak typing, string-to-duration conversion, comma-separated slices, and custom types.
 func Decode(input any, output any) error {
+	normalized := normalizeConfigInput(input)
 	decoderConfig := &mapstructure.DecoderConfig{
 		Metadata:         nil,
 		Result:           output,
@@ -679,7 +910,7 @@ func Decode(input any, output any) error {
 	if err != nil {
 		return fmt.Errorf("create mapstructure decoder: %w", err)
 	}
-	return decoder.Decode(input)
+	return decoder.Decode(normalized)
 }
 
 func stringToDurationHookFunc() mapstructure.DecodeHookFunc {

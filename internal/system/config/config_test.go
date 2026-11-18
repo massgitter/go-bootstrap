@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -492,6 +493,134 @@ func TestMapstructureDecode(t *testing.T) {
 		t.Errorf("expected Crypto.PWDSecretKey, got %s", cfg.Crypto.PWDSecretKey)
 	}
 	if cfg.Crypto.PWDiv != "pwd-iv-12bytes" {
+		t.Errorf("expected Crypto.PWDiv, got %s", cfg.Crypto.PWDiv)
+	}
+}
+
+func TestLoadGroupedHuluCoreApiVaultFormat(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/v1/secret/data/hulu" {
+			json.NewEncoder(w).Encode(map[string]any{
+				"data": map[string]any{
+					"data": map[string]any{
+						"environment":     "development",
+						"logLevel":        "INFO",
+						"shutdownTimeout": "15s",
+						"serviceName":     "hulu-core-api",
+						"http": map[string]any{
+							"readTimeout":         "10s",
+							"writeTimeout":        "10s",
+							"idleTimeout":         "60s",
+							"readHeaderTimeout":   "5s",
+							"allowedOrigins":      []string{"http://localhost:3000"},
+							"maxRequestBodyBytes": 2097152,
+							"rateLimitPerMinute":  600,
+						},
+						"mongo": map[string]any{
+							"connectTimeout": "10s",
+							"database":       "hulu_core",
+							"uri":            "mongodb://localhost:27017",
+							"basicAuth":      "mongo-cipher.tag",
+						},
+						"postgres": map[string]any{
+							"host":      "localhost",
+							"port":      5432,
+							"user":      "postgres",
+							"database":  "superapp",
+							"basicAuth": "pgcipher.tag",
+						},
+						"auth": map[string]any{
+							"accessTokenTtl":     "1h",
+							"refreshTokenTtl":    "168h",
+							"jwtSecret":          "sGsr+IlftaiBB1bvDNMgrnuKSgfYPKhResCurRAxqAE=",
+							"internalSyncSecret": "fUKVq46vY2w8W2xkqk0lAJmpWBqJY39s2baBywlKAlg=",
+						},
+						"basicAuth": map[string]any{
+							"basicAuth": "auth-cipher.tag",
+						},
+						"cache": map[string]any{
+							"memory": map[string]any{
+								"defaultTTL": "2m",
+								"enabled":    true,
+								"maxEntries": 5000,
+							},
+							"redis": map[string]any{
+								"address":      "localhost:6379",
+								"db":           0,
+								"dialTimeout":  "5s",
+								"readTimeout":  "3s",
+								"writeTimeout": "3s",
+								"basicAuth":    "redis-cipher.tag",
+							},
+						},
+						"crypto": map[string]any{
+							"pwdSecretKey": "my32bytesecretkey01234567890123",
+							"pwdIv":        "my12byteiv12",
+						},
+					},
+				},
+			})
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer server.Close()
+
+	t.Setenv("VAULT_ADDR", server.URL)
+	t.Setenv("VAULT_TOKEN", "mock-hulu-token")
+	t.Setenv("VAULT_PATH_CARD", "secret/data/hulu")
+	t.Setenv("VAULT_ENCRYPTION_PATH", "")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load grouped Vault config failed: %v", err)
+	}
+
+	if cfg.Environment != EnvironmentDevelopment {
+		t.Errorf("expected EnvironmentDevelopment, got %v", cfg.Environment)
+	}
+	if cfg.LogLevel != slog.LevelInfo {
+		t.Errorf("expected LogLevel INFO, got %v", cfg.LogLevel)
+	}
+	if cfg.ShutdownTimeout != 15*time.Second {
+		t.Errorf("expected ShutdownTimeout 15s, got %v", cfg.ShutdownTimeout)
+	}
+	if cfg.HTTP.ReadTimeout != 10*time.Second {
+		t.Errorf("expected HTTP.ReadTimeout 10s, got %v", cfg.HTTP.ReadTimeout)
+	}
+	if cfg.HTTP.RateLimitPerMinute != 600 {
+		t.Errorf("expected RateLimitPerMinute 600, got %d", cfg.HTTP.RateLimitPerMinute)
+	}
+	if cfg.Mongo.Database != "hulu_core" {
+		t.Errorf("expected Mongo.Database 'hulu_core', got %s", cfg.Mongo.Database)
+	}
+	if cfg.Mongo.URI != "mongodb://localhost:27017" {
+		t.Errorf("expected Mongo.URI 'mongodb://localhost:27017', got %s", cfg.Mongo.URI)
+	}
+	if cfg.Mongo.EncryptedBasicAuth != "mongo-cipher.tag" {
+		t.Errorf("expected Mongo.EncryptedBasicAuth 'mongo-cipher.tag', got %s", cfg.Mongo.EncryptedBasicAuth)
+	}
+	if cfg.Postgres.Host != "localhost" || cfg.Postgres.Port != 5432 {
+		t.Errorf("expected Postgres host:port localhost:5432, got %s:%d", cfg.Postgres.Host, cfg.Postgres.Port)
+	}
+	if cfg.Auth.JWTSecret != "sGsr+IlftaiBB1bvDNMgrnuKSgfYPKhResCurRAxqAE=" {
+		t.Errorf("expected Auth.JWTSecret, got %s", cfg.Auth.JWTSecret)
+	}
+	if cfg.Auth.AccessTokenTTL != time.Hour {
+		t.Errorf("expected AccessTokenTTL 1h, got %v", cfg.Auth.AccessTokenTTL)
+	}
+	if cfg.Cache.Redis.Address != "localhost:6379" {
+		t.Errorf("expected Redis.Address 'localhost:6379', got %s", cfg.Cache.Redis.Address)
+	}
+	if !cfg.Cache.Memory.Enabled || cfg.Cache.Memory.MaxEntries != 5000 {
+		t.Errorf("expected Memory cache enabled with 5000 entries, got enabled=%v entries=%d",
+			cfg.Cache.Memory.Enabled, cfg.Cache.Memory.MaxEntries)
+	}
+	if cfg.Crypto.PWDSecretKey != "my32bytesecretkey01234567890123" {
+		t.Errorf("expected Crypto.PWDSecretKey, got %s", cfg.Crypto.PWDSecretKey)
+	}
+	if cfg.Crypto.PWDiv != "my12byteiv12" {
 		t.Errorf("expected Crypto.PWDiv, got %s", cfg.Crypto.PWDiv)
 	}
 }
