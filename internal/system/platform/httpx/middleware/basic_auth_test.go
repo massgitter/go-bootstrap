@@ -8,10 +8,18 @@ import (
 	"go-bootstrap/internal/system/platform/crypto"
 )
 
-func TestBasicAuth_Plaintext(t *testing.T) {
+func TestBasicAuth_EncryptedAuth(t *testing.T) {
+	key := "01234567890123456789012345678901"
+	iv := "123456789012"
+	encString, err := crypto.EncodeEncryptedBasicAuth("admin", "password123", key, iv)
+	if err != nil {
+		t.Fatalf("encode encrypted basic auth: %v", err)
+	}
+
 	mw, err := BasicAuth(BasicAuthConfig{
-		Username: "admin",
-		Password: "password123",
+		EncryptedAuth: encString,
+		SecretKey:     key,
+		IV:            iv,
 	}, false)
 	if err != nil {
 		t.Fatalf("create basic auth middleware: %v", err)

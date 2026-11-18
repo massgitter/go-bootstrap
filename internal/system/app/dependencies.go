@@ -104,11 +104,9 @@ func BootstrapInfrastructureDependencies(ctx context.Context, cfg config.Config)
 	revocations := newModuleCache[bool](&deps, cfg, "auth:revoked-token:")
 	deps.Authenticator = middleware.NewAuthenticator(cfg.Auth.JWTSecret, revocations)
 
-	// 6. Basic Auth middleware (when configured)
-	if cfg.BasicAuth.Username != "" || cfg.BasicAuth.EncryptedAuth != "" {
+	// 6. Basic Auth middleware (when configured via encrypted credentials)
+	if cfg.BasicAuth.EncryptedAuth != "" {
 		basicAuthMw, err := middleware.BasicAuth(middleware.BasicAuthConfig{
-			Username:      cfg.BasicAuth.Username,
-			Password:      cfg.BasicAuth.Password,
 			EncryptedAuth: cfg.BasicAuth.EncryptedAuth,
 			SecretKey:     cfg.Crypto.PWDSecretKey,
 			IV:            cfg.Crypto.PWDiv,

@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"time"
 
-	"go-bootstrap/internal/system/config"
 	"go-bootstrap/internal/system/platform/httpx"
 )
 
@@ -31,14 +30,13 @@ type Config struct {
 }
 
 // DefaultConfig returns production-hardened defaults for high-volume banking communication.
-func DefaultConfig(cfg config.BankClientConfig) Config {
-	timeout := cfg.Timeout
+func DefaultConfig(baseURL string, timeout time.Duration) Config {
 	if timeout <= 0 {
 		timeout = 30 * time.Second
 	}
 
 	return Config{
-		BaseURL:               cfg.BaseURL,
+		BaseURL:               baseURL,
 		Timeout:               timeout,
 		MaxIdleConns:          100,
 		MaxIdleConnsPerHost:   25,

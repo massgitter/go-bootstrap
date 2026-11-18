@@ -12,8 +12,6 @@ import (
 
 // BasicAuthConfig holds configuration for the HTTP Basic Auth middleware.
 type BasicAuthConfig struct {
-	Username      string `json:"username,omitempty"`
-	Password      string `json:"password,omitempty"`
 	EncryptedAuth string `json:"encryptedAuth,omitempty"` // format: cipher.authTag
 	SecretKey     string `json:"secretKey,omitempty"`
 	IV            string `json:"iv,omitempty"`
@@ -22,10 +20,9 @@ type BasicAuthConfig struct {
 // BasicAuth creates an HTTP Basic Authentication middleware.
 // Credentials are resolved and decrypted once at startup time to avoid per-request decryption overhead.
 func BasicAuth(cfg BasicAuthConfig, devBypass bool) (func(http.Handler) http.Handler, error) {
-	username := strings.TrimSpace(cfg.Username)
-	password := cfg.Password
+	var username, password string
 
-	// If encrypted auth string is provided, decrypt it once at startup
+	// Decrypt encrypted basic auth string once at startup
 	if strings.TrimSpace(cfg.EncryptedAuth) != "" {
 		decUser, decPass, err := crypto.DecodeEncryptedBasicAuth(cfg.EncryptedAuth, cfg.SecretKey, cfg.IV)
 		if err != nil {
@@ -36,7 +33,7 @@ func BasicAuth(cfg BasicAuthConfig, devBypass bool) (func(http.Handler) http.Han
 	}
 
 	if username == "" && !devBypass {
-		return nil, fmt.Errorf("basic auth username must not be empty")
+		return nil, fmt.Errorf("basic auth credentials must not be empty")
 	}
 
 	return func(next http.Handler) http.Handler {

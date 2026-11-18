@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/go-viper/mapstructure/v2"
 )
 
 const (
@@ -37,37 +39,34 @@ var vaultHTTPClient = &http.Client{
 }
 
 type Config struct {
-	Environment     Environment      `json:"environment"`
-	LogLevel        slog.Level       `json:"logLevel"`
-	ShutdownTimeout time.Duration    `json:"shutdownTimeout"`
-	HTTP            HTTPConfig       `json:"http"`
-	Mongo           MongoConfig      `json:"mongo"`
-	Postgres        PostgresConfig   `json:"postgres"`
-	Auth            AuthConfig       `json:"auth"`
-	BasicAuth       BasicAuthConfig  `json:"basicAuth"`
-	Cache           CacheConfig      `json:"cache"`
-	Crypto          CryptoConfig     `json:"crypto"`
-	BankClient      BankClientConfig `json:"bankClient"`
-	Vault           VaultConfig      `json:"vault"`
+	Environment     Environment     `mapstructure:"NODE_ENV" json:"environment"`
+	LogLevel        slog.Level      `mapstructure:"LOG_LEVEL" json:"logLevel"`
+	ShutdownTimeout time.Duration   `mapstructure:"SHUTDOWN_TIMEOUT" json:"shutdownTimeout"`
+	HTTP            HTTPConfig      `mapstructure:",squash" json:"http"`
+	Mongo           MongoConfig     `mapstructure:",squash" json:"mongo"`
+	Postgres        PostgresConfig  `mapstructure:",squash" json:"postgres"`
+	Auth            AuthConfig      `mapstructure:",squash" json:"auth"`
+	BasicAuth       BasicAuthConfig `mapstructure:",squash" json:"basicAuth"`
+	Cache           CacheConfig     `mapstructure:",squash" json:"cache"`
+	Crypto          CryptoConfig    `mapstructure:",squash" json:"crypto"`
+	Vault           VaultConfig     `mapstructure:",squash" json:"vault"`
 }
 
 type BasicAuthConfig struct {
-	Username      string `json:"username,omitempty"`
-	Password      string `json:"password,omitempty"`
-	EncryptedAuth string `json:"encryptedAuth,omitempty"`
+	EncryptedAuth string `mapstructure:"BASIC_BASICAUTH" json:"encryptedAuth,omitempty"`
 }
 
 type HTTPConfig struct {
-	BasePath            string        `json:"basePath"`
-	Host                string        `json:"host"`
-	Port                int           `json:"port"`
-	ReadTimeout         time.Duration `json:"readTimeout"`
-	WriteTimeout        time.Duration `json:"writeTimeout"`
-	IdleTimeout         time.Duration `json:"idleTimeout"`
-	ReadHeaderTimeout   time.Duration `json:"readHeaderTimeout"`
-	AllowedOrigins      []string      `json:"allowedOrigins,omitempty"`
-	MaxRequestBodyBytes int64         `json:"maxRequestBodyBytes,omitempty"`
-	RateLimitPerMinute  int           `json:"rateLimitPerMinute,omitempty"`
+	BasePath            string        `mapstructure:"HTTP_BASE_PATH" json:"basePath"`
+	Host                string        `mapstructure:"HTTP_HOST" json:"host"`
+	Port                int           `mapstructure:"HTTP_PORT" json:"port"`
+	ReadTimeout         time.Duration `mapstructure:"HTTP_READ_TIMEOUT" json:"readTimeout"`
+	WriteTimeout        time.Duration `mapstructure:"HTTP_WRITE_TIMEOUT" json:"writeTimeout"`
+	IdleTimeout         time.Duration `mapstructure:"HTTP_IDLE_TIMEOUT" json:"idleTimeout"`
+	ReadHeaderTimeout   time.Duration `mapstructure:"HTTP_READ_HEADER_TIMEOUT" json:"readHeaderTimeout"`
+	AllowedOrigins      []string      `mapstructure:"HTTP_ALLOWED_ORIGINS" json:"allowedOrigins,omitempty"`
+	MaxRequestBodyBytes int64         `mapstructure:"HTTP_MAX_REQUEST_BODY_BYTES" json:"maxRequestBodyBytes,omitempty"`
+	RateLimitPerMinute  int           `mapstructure:"HTTP_RATE_LIMIT_PER_MINUTE" json:"rateLimitPerMinute,omitempty"`
 }
 
 func (c HTTPConfig) Address() string {
@@ -75,46 +74,46 @@ func (c HTTPConfig) Address() string {
 }
 
 type MongoConfig struct {
-	URI                    string        `json:"uri"`
-	Database               string        `json:"database"`
-	Host                   string        `json:"host,omitempty"`
-	Port                   string        `json:"port,omitempty"`
-	EncryptedBasicAuth     string        `json:"encryptedBasicAuth,omitempty"`
-	AuthSource             string        `json:"authSource,omitempty"`
-	Options                string        `json:"options,omitempty"`
-	ConnectTimeout         time.Duration `json:"connectTimeout"`
-	Timeout                time.Duration `json:"timeout,omitempty"`
-	ServerSelectionTimeout time.Duration `json:"serverSelectionTimeout,omitempty"`
-	HeartbeatInterval      time.Duration `json:"heartbeatInterval,omitempty"`
-	MaxPoolSize            uint64        `json:"maxPoolSize,omitempty"`
-	MinPoolSize            uint64        `json:"minPoolSize,omitempty"`
+	URI                    string        `mapstructure:"MONGODB_URL" json:"uri"`
+	Database               string        `mapstructure:"MONGODB_DBNAME" json:"database"`
+	Host                   string        `mapstructure:"MONGODB_HOST" json:"host,omitempty"`
+	Port                   string        `mapstructure:"MONGODB_PORT" json:"port,omitempty"`
+	EncryptedBasicAuth     string        `mapstructure:"MONGODB_BASICAUTH" json:"encryptedBasicAuth,omitempty"`
+	AuthSource             string        `mapstructure:"MONGODB_AUTHSOURCE" json:"authSource,omitempty"`
+	Options                string        `mapstructure:"MONGODB_OPTIONS" json:"options,omitempty"`
+	ConnectTimeout         time.Duration `mapstructure:"MONGO_CONNECT_TIMEOUT" json:"connectTimeout"`
+	Timeout                time.Duration `mapstructure:"MONGO_TIMEOUT" json:"timeout,omitempty"`
+	ServerSelectionTimeout time.Duration `mapstructure:"MONGO_SERVER_SELECTION_TIMEOUT" json:"serverSelectionTimeout,omitempty"`
+	HeartbeatInterval      time.Duration `mapstructure:"MONGO_HEARTBEAT_INTERVAL" json:"heartbeatInterval,omitempty"`
+	MaxPoolSize            uint64        `mapstructure:"MONGO_MAX_POOL_SIZE" json:"maxPoolSize,omitempty"`
+	MinPoolSize            uint64        `mapstructure:"MONGO_MIN_POOL_SIZE" json:"minPoolSize,omitempty"`
 }
 
 type AuthConfig struct {
-	JWTSecret          string        `json:"jwtSecret"`
-	AccessTokenTTL     time.Duration `json:"accessTokenTtl"`
-	RefreshTokenTTL    time.Duration `json:"refreshTokenTtl"`
-	InternalSyncSecret string        `json:"internalSyncSecret,omitempty"`
+	JWTSecret          string        `mapstructure:"_JWTSECRET" json:"jwtSecret"`
+	AccessTokenTTL     time.Duration `mapstructure:"AUTH_ACCESS_TOKEN_TTL" json:"accessTokenTtl"`
+	RefreshTokenTTL    time.Duration `mapstructure:"AUTH_REFRESH_TOKEN_TTL" json:"refreshTokenTtl"`
+	InternalSyncSecret string        `mapstructure:"AUTH_INTERNAL_SYNC_SECRET" json:"internalSyncSecret,omitempty"`
 }
 
 type CacheConfig struct {
-	Redis  RedisConfig  `json:"redis"`
-	Memory MemoryConfig `json:"memory"`
+	Redis  RedisConfig  `mapstructure:",squash" json:"redis"`
+	Memory MemoryConfig `mapstructure:",squash" json:"memory"`
 }
 
 type RedisConfig struct {
-	Address            string        `json:"address"`
-	Host               string        `json:"host,omitempty"`
-	Port               int           `json:"port,omitempty"`
-	Password           string        `json:"password,omitempty"`
-	EncryptedBasicAuth string        `json:"encryptedBasicAuth,omitempty"`
-	SentinelEnabled    bool          `json:"sentinelEnabled,omitempty"`
-	MasterName         string        `json:"masterName,omitempty"`
-	SentinelAddrs      []string      `json:"sentinelAddrs,omitempty"`
-	DB                 int           `json:"db"`
-	DialTimeout        time.Duration `json:"dialTimeout"`
-	ReadTimeout        time.Duration `json:"readTimeout"`
-	WriteTimeout       time.Duration `json:"writeTimeout"`
+	Address            string        `mapstructure:"CACHE_REDIS_ADDRESS" json:"address"`
+	Host               string        `mapstructure:"REDIS_HOST" json:"host,omitempty"`
+	Port               int           `mapstructure:"REDIS_PORT" json:"port,omitempty"`
+	Password           string        `mapstructure:"REDIS_PASSWORD" json:"password,omitempty"`
+	EncryptedBasicAuth string        `mapstructure:"REDIS_BASICAUTH" json:"encryptedBasicAuth,omitempty"`
+	SentinelEnabled    bool          `mapstructure:"REDIS_SENTINEL_ENABLED" json:"sentinelEnabled,omitempty"`
+	MasterName         string        `mapstructure:"REDIS_MASTER_NAME" json:"masterName,omitempty"`
+	SentinelAddrs      []string      `mapstructure:"REDIS_SENTINEL_ADDRS" json:"sentinelAddrs,omitempty"`
+	DB                 int           `mapstructure:"REDIS_DB" json:"db"`
+	DialTimeout        time.Duration `mapstructure:"REDIS_DIAL_TIMEOUT" json:"dialTimeout"`
+	ReadTimeout        time.Duration `mapstructure:"REDIS_READ_TIMEOUT" json:"readTimeout"`
+	WriteTimeout       time.Duration `mapstructure:"REDIS_WRITE_TIMEOUT" json:"writeTimeout"`
 }
 
 func (r RedisConfig) EffectiveAddress() string {
@@ -132,36 +131,35 @@ func (r RedisConfig) EffectiveAddress() string {
 }
 
 type MemoryConfig struct {
-	Enabled    bool          `json:"enabled"`
-	DefaultTTL time.Duration `json:"defaultTTL"`
-	MaxEntries int           `json:"maxEntries"`
+	Enabled    bool          `mapstructure:"CACHE_MEMORY_ENABLED" json:"enabled"`
+	DefaultTTL time.Duration `mapstructure:"CACHE_MEMORY_DEFAULT_TTL" json:"defaultTTL"`
+	MaxEntries int           `mapstructure:"CACHE_MEMORY_MAX_ENTRIES" json:"maxEntries"`
 }
 
 type VaultConfig struct {
-	Enabled              bool   `json:"enabled"`
-	Address              string `json:"address,omitempty"`
-	Path                 string `json:"path,omitempty"`
-	EncryptionPath       string `json:"encryptionPath,omitempty"`
-	AuthenticationMethod string `json:"authenticationMethod,omitempty"`
-	Token                string `json:"token,omitempty"`
-	AppRoleRoleID        string `json:"appRoleRoleId,omitempty"`
-	AppRoleSecretID      string `json:"appRoleSecretId,omitempty"`
+	Address              string `mapstructure:"VAULT_ADDR" json:"address,omitempty"`
+	Path                 string `mapstructure:"VAULT_PATH" json:"path,omitempty"`
+	EncryptionPath       string `mapstructure:"VAULT_ENCRYPTION_PATH" json:"encryptionPath,omitempty"`
+	AuthenticationMethod string `mapstructure:"VAULT_AUTH_METHOD" json:"authenticationMethod,omitempty"`
+	Token                string `mapstructure:"VAULT_TOKEN" json:"token,omitempty"`
+	AppRoleRoleID        string `mapstructure:"VAULT_APPROLE_ROLE_ID" json:"appRoleRoleId,omitempty"`
+	AppRoleSecretID      string `mapstructure:"VAULT_APPROLE_SECRET_ID" json:"appRoleSecretId,omitempty"`
 }
 
 type PostgresConfig struct {
-	URI                string        `json:"uri,omitempty"`
-	Host               string        `json:"host"`
-	Port               int           `json:"port"`
-	User               string        `json:"user"`
-	Password           string        `json:"password,omitempty"`
-	Database           string        `json:"database"`
-	SSLMode            string        `json:"sslMode"`
-	EncryptedBasicAuth string        `json:"encryptedBasicAuth,omitempty"`
-	Options            string        `json:"options,omitempty"`
-	MaxOpenConns       int           `json:"maxOpenConns"`
-	MaxIdleConns       int           `json:"maxIdleConns"`
-	ConnMaxLifetime    time.Duration `json:"connMaxLifetime"`
-	ConnMaxIdleTime    time.Duration `json:"connMaxIdleTime"`
+	URI                string        `mapstructure:"PG_URI" json:"uri,omitempty"`
+	Host               string        `mapstructure:"POSTGRES_DATABASE_HOST" json:"host"`
+	Port               int           `mapstructure:"POSTGRES_DATABASE_PORT" json:"port"`
+	User               string        `mapstructure:"POSTGRES_DATABASE_USER" json:"user"`
+	Password           string        `mapstructure:"POSTGRES_DATABASE_PASSWORD" json:"password,omitempty"`
+	Database           string        `mapstructure:"POSTGRES_DATABASE_NAME" json:"database"`
+	SSLMode            string        `mapstructure:"POSTGRES_SSLMODE" json:"sslMode"`
+	EncryptedBasicAuth string        `mapstructure:"POSTGRES_DATABASE_BASICAUTH" json:"encryptedBasicAuth,omitempty"`
+	Options            string        `mapstructure:"POSTGRES_OPTIONS" json:"options,omitempty"`
+	MaxOpenConns       int           `mapstructure:"DB_MAX_OPEN_CONNS" json:"maxOpenConns"`
+	MaxIdleConns       int           `mapstructure:"DB_MAX_IDLE_CONNS" json:"maxIdleConns"`
+	ConnMaxLifetime    time.Duration `mapstructure:"DB_CONN_MAX_LIFETIME" json:"connMaxLifetime"`
+	ConnMaxIdleTime    time.Duration `mapstructure:"DB_CONN_MAX_IDLE_TIME" json:"connMaxIdleTime"`
 }
 
 func (p PostgresConfig) DSN() string {
@@ -185,13 +183,8 @@ func (p PostgresConfig) DSN() string {
 }
 
 type CryptoConfig struct {
-	PWDSecretKey string `json:"pwdSecretKey,omitempty"`
-	PWDiv        string `json:"pwdIv,omitempty"`
-}
-
-type BankClientConfig struct {
-	BaseURL string        `json:"baseUrl,omitempty"`
-	Timeout time.Duration `json:"timeout,omitempty"`
+	PWDSecretKey string `mapstructure:"PWDSecretKey" json:"pwdSecretKey,omitempty"`
+	PWDiv        string `mapstructure:"PWDiv" json:"pwdIv,omitempty"`
 }
 
 // Load builds and validates the service configuration.
@@ -210,7 +203,7 @@ func Load() (*Config, error) {
 		if err != nil {
 			return nil, err
 		}
-		return buildConfig(raw, true, bootstrap)
+		return buildConfig(raw, bootstrap)
 	}
 
 	envMap := make(map[string]string)
@@ -225,7 +218,7 @@ func Load() (*Config, error) {
 	}
 	normalizeCardsMSAliases(envMap)
 	raw := loadRawConfigFromEnv(envMap)
-	return buildConfig(raw, false, vaultBootstrapConfig{})
+	return buildConfig(raw, vaultBootstrapConfig{})
 }
 
 func (c Config) Validate() error {
@@ -316,114 +309,106 @@ func (c Config) Validate() error {
 // ===== Internal Construction & Raw Types =====
 
 type rawConfig struct {
-	Environment     string              `json:"environment"`
-	LogLevel        string              `json:"logLevel"`
-	ShutdownTimeout string              `json:"shutdownTimeout"`
-	HTTP            rawHTTPConfig       `json:"http"`
-	Mongo           rawMongoConfig      `json:"mongo"`
-	Postgres        rawPostgresConfig   `json:"postgres"`
-	Auth            rawAuthConfig       `json:"auth"`
-	BasicAuth       rawBasicAuthConfig  `json:"basicAuth"`
-	Cache           rawCacheConfig      `json:"cache"`
-	Crypto          rawCryptoConfig     `json:"crypto"`
-	BankClient      rawBankClientConfig `json:"bankClient"`
+	Environment     string             `mapstructure:"NODE_ENV" json:"environment"`
+	LogLevel        string             `mapstructure:"LOG_LEVEL" json:"logLevel"`
+	ShutdownTimeout string             `mapstructure:"SHUTDOWN_TIMEOUT" json:"shutdownTimeout"`
+	HTTP            rawHTTPConfig      `mapstructure:",squash" json:"http"`
+	Mongo           rawMongoConfig     `mapstructure:",squash" json:"mongo"`
+	Postgres        rawPostgresConfig  `mapstructure:",squash" json:"postgres"`
+	Auth            rawAuthConfig      `mapstructure:",squash" json:"auth"`
+	BasicAuth       rawBasicAuthConfig `mapstructure:",squash" json:"basicAuth"`
+	Cache           rawCacheConfig     `mapstructure:",squash" json:"cache"`
+	Crypto          rawCryptoConfig    `mapstructure:",squash" json:"crypto"`
 }
 
 type rawBasicAuthConfig struct {
-	Username      string `json:"username,omitempty"`
-	Password      string `json:"password,omitempty"`
-	EncryptedAuth string `json:"encryptedAuth,omitempty"`
+	EncryptedAuth string `mapstructure:"BASIC_BASICAUTH" json:"encryptedAuth,omitempty"`
 }
 
 type rawPostgresConfig struct {
-	URI                string `json:"uri,omitempty"`
-	Host               string `json:"host"`
-	Port               any    `json:"port"`
-	User               string `json:"user"`
-	Password           string `json:"password,omitempty"`
-	Database           string `json:"database"`
-	SSLMode            string `json:"sslMode"`
-	EncryptedBasicAuth string `json:"encryptedBasicAuth,omitempty"`
-	Options            string `json:"options,omitempty"`
-	MaxOpenConns       any    `json:"maxOpenConns"`
-	MaxIdleConns       any    `json:"maxIdleConns"`
-	ConnMaxLifetime    string `json:"connMaxLifetime"`
-	ConnMaxIdleTime    string `json:"connMaxIdleTime"`
+	URI                string `mapstructure:"PG_URI" json:"uri,omitempty"`
+	Host               string `mapstructure:"POSTGRES_DATABASE_HOST" json:"host"`
+	Port               any    `mapstructure:"POSTGRES_DATABASE_PORT" json:"port"`
+	User               string `mapstructure:"POSTGRES_DATABASE_USER" json:"user"`
+	Password           string `mapstructure:"POSTGRES_DATABASE_PASSWORD" json:"password,omitempty"`
+	Database           string `mapstructure:"POSTGRES_DATABASE_NAME" json:"database"`
+	SSLMode            string `mapstructure:"POSTGRES_SSLMODE" json:"sslMode"`
+	EncryptedBasicAuth string `mapstructure:"POSTGRES_DATABASE_BASICAUTH" json:"encryptedBasicAuth,omitempty"`
+	Options            string `mapstructure:"POSTGRES_OPTIONS" json:"options,omitempty"`
+	MaxOpenConns       any    `mapstructure:"DB_MAX_OPEN_CONNS" json:"maxOpenConns"`
+	MaxIdleConns       any    `mapstructure:"DB_MAX_IDLE_CONNS" json:"maxIdleConns"`
+	ConnMaxLifetime    string `mapstructure:"DB_CONN_MAX_LIFETIME" json:"connMaxLifetime"`
+	ConnMaxIdleTime    string `mapstructure:"DB_CONN_MAX_IDLE_TIME" json:"connMaxIdleTime"`
 }
 
 type rawCryptoConfig struct {
-	PWDSecretKey string `json:"pwdSecretKey,omitempty"`
-	PWDiv        string `json:"pwdIv,omitempty"`
-}
-
-type rawBankClientConfig struct {
-	BaseURL string `json:"baseUrl,omitempty"`
-	Timeout string `json:"timeout,omitempty"`
+	PWDSecretKey string `mapstructure:"PWDSecretKey" json:"pwdSecretKey,omitempty"`
+	PWDiv        string `mapstructure:"PWDiv" json:"pwdIv,omitempty"`
 }
 
 type rawHTTPConfig struct {
-	BasePath            string   `json:"basePath"`
-	Host                string   `json:"host"`
-	Port                any      `json:"port"`
-	ReadTimeout         string   `json:"readTimeout"`
-	WriteTimeout        string   `json:"writeTimeout"`
-	IdleTimeout         string   `json:"idleTimeout"`
-	ReadHeaderTimeout   string   `json:"readHeaderTimeout"`
-	AllowedOrigins      []string `json:"allowedOrigins,omitempty"`
-	MaxRequestBodyBytes any      `json:"maxRequestBodyBytes,omitempty"`
-	RateLimitPerMinute  any      `json:"rateLimitPerMinute,omitempty"`
+	BasePath            string   `mapstructure:"HTTP_BASE_PATH" json:"basePath"`
+	Host                string   `mapstructure:"HTTP_HOST" json:"host"`
+	Port                any      `mapstructure:"HTTP_PORT" json:"port"`
+	ReadTimeout         string   `mapstructure:"HTTP_READ_TIMEOUT" json:"readTimeout"`
+	WriteTimeout        string   `mapstructure:"HTTP_WRITE_TIMEOUT" json:"writeTimeout"`
+	IdleTimeout         string   `mapstructure:"HTTP_IDLE_TIMEOUT" json:"idleTimeout"`
+	ReadHeaderTimeout   string   `mapstructure:"HTTP_READ_HEADER_TIMEOUT" json:"readHeaderTimeout"`
+	AllowedOrigins      []string `mapstructure:"HTTP_ALLOWED_ORIGINS" json:"allowedOrigins,omitempty"`
+	MaxRequestBodyBytes any      `mapstructure:"HTTP_MAX_REQUEST_BODY_BYTES" json:"maxRequestBodyBytes,omitempty"`
+	RateLimitPerMinute  any      `mapstructure:"HTTP_RATE_LIMIT_PER_MINUTE" json:"rateLimitPerMinute,omitempty"`
 }
 
 type rawMongoConfig struct {
-	URI                    string `json:"uri"`
-	Database               string `json:"database"`
-	Host                   string `json:"host,omitempty"`
-	Port                   string `json:"port,omitempty"`
-	EncryptedBasicAuth     string `json:"encryptedBasicAuth,omitempty"`
-	AuthSource             string `json:"authSource,omitempty"`
-	Options                string `json:"options,omitempty"`
-	ConnectTimeout         string `json:"connectTimeout"`
-	Timeout                string `json:"timeout,omitempty"`
-	ServerSelectionTimeout string `json:"serverSelectionTimeout,omitempty"`
-	HeartbeatInterval      string `json:"heartbeatInterval,omitempty"`
-	MaxPoolSize            any    `json:"maxPoolSize,omitempty"`
-	MinPoolSize            any    `json:"minPoolSize,omitempty"`
+	URI                    string `mapstructure:"MONGODB_URL" json:"uri"`
+	Database               string `mapstructure:"MONGODB_DBNAME" json:"database"`
+	Host                   string `mapstructure:"MONGODB_HOST" json:"host,omitempty"`
+	Port                   string `mapstructure:"MONGODB_PORT" json:"port,omitempty"`
+	EncryptedBasicAuth     string `mapstructure:"MONGODB_BASICAUTH" json:"encryptedBasicAuth,omitempty"`
+	AuthSource             string `mapstructure:"MONGODB_AUTHSOURCE" json:"authSource,omitempty"`
+	Options                string `mapstructure:"MONGODB_OPTIONS" json:"options,omitempty"`
+	ConnectTimeout         string `mapstructure:"MONGO_CONNECT_TIMEOUT" json:"connectTimeout"`
+	Timeout                string `mapstructure:"MONGO_TIMEOUT" json:"timeout,omitempty"`
+	ServerSelectionTimeout string `mapstructure:"MONGO_SERVER_SELECTION_TIMEOUT" json:"serverSelectionTimeout,omitempty"`
+	HeartbeatInterval      string `mapstructure:"MONGO_HEARTBEAT_INTERVAL" json:"heartbeatInterval,omitempty"`
+	MaxPoolSize            any    `mapstructure:"MONGO_MAX_POOL_SIZE" json:"maxPoolSize,omitempty"`
+	MinPoolSize            any    `mapstructure:"MONGO_MIN_POOL_SIZE" json:"minPoolSize,omitempty"`
 }
 
 type rawAuthConfig struct {
-	JWTSecret          string `json:"jwtSecret"`
-	AccessTokenTTL     string `json:"accessTokenTtl"`
-	RefreshTokenTTL    string `json:"refreshTokenTtl"`
-	InternalSyncSecret string `json:"internalSyncSecret,omitempty"`
+	JWTSecret          string `mapstructure:"_JWTSECRET" json:"jwtSecret"`
+	AccessTokenTTL     string `mapstructure:"AUTH_ACCESS_TOKEN_TTL" json:"accessTokenTtl"`
+	RefreshTokenTTL    string `mapstructure:"AUTH_REFRESH_TOKEN_TTL" json:"refreshTokenTtl"`
+	InternalSyncSecret string `mapstructure:"AUTH_INTERNAL_SYNC_SECRET" json:"internalSyncSecret,omitempty"`
 }
 
 type rawCacheConfig struct {
-	Redis  rawRedisConfig  `json:"redis"`
-	Memory rawMemoryConfig `json:"memory"`
+	Redis  rawRedisConfig  `mapstructure:",squash" json:"redis"`
+	Memory rawMemoryConfig `mapstructure:",squash" json:"memory"`
 }
 
 type rawRedisConfig struct {
-	Address            string   `json:"address"`
-	Host               string   `json:"host,omitempty"`
-	Port               any      `json:"port,omitempty"`
-	Password           string   `json:"password,omitempty"`
-	EncryptedBasicAuth string   `json:"encryptedBasicAuth,omitempty"`
-	SentinelEnabled    any      `json:"sentinelEnabled,omitempty"`
-	MasterName         string   `json:"masterName,omitempty"`
-	SentinelAddrs      []string `json:"sentinelAddrs,omitempty"`
-	DB                 any      `json:"db"`
-	DialTimeout        string   `json:"dialTimeout"`
-	ReadTimeout        string   `json:"readTimeout"`
-	WriteTimeout       string   `json:"writeTimeout"`
+	Address            string   `mapstructure:"CACHE_REDIS_ADDRESS" json:"address"`
+	Host               string   `mapstructure:"REDIS_HOST" json:"host,omitempty"`
+	Port               any      `mapstructure:"REDIS_PORT" json:"port,omitempty"`
+	Password           string   `mapstructure:"REDIS_PASSWORD" json:"password,omitempty"`
+	EncryptedBasicAuth string   `mapstructure:"REDIS_BASICAUTH" json:"encryptedBasicAuth,omitempty"`
+	SentinelEnabled    any      `mapstructure:"REDIS_SENTINEL_ENABLED" json:"sentinelEnabled,omitempty"`
+	MasterName         string   `mapstructure:"REDIS_MASTER_NAME" json:"masterName,omitempty"`
+	SentinelAddrs      []string `mapstructure:"REDIS_SENTINEL_ADDRS" json:"sentinelAddrs,omitempty"`
+	DB                 any      `mapstructure:"REDIS_DB" json:"db"`
+	DialTimeout        string   `mapstructure:"REDIS_DIAL_TIMEOUT" json:"dialTimeout"`
+	ReadTimeout        string   `mapstructure:"REDIS_READ_TIMEOUT" json:"readTimeout"`
+	WriteTimeout       string   `mapstructure:"REDIS_WRITE_TIMEOUT" json:"writeTimeout"`
 }
 
 type rawMemoryConfig struct {
-	Enabled    any    `json:"enabled"`
-	DefaultTTL string `json:"defaultTTL"`
-	MaxEntries any    `json:"maxEntries"`
+	Enabled    any    `mapstructure:"CACHE_MEMORY_ENABLED" json:"enabled"`
+	DefaultTTL string `mapstructure:"CACHE_MEMORY_DEFAULT_TTL" json:"defaultTTL"`
+	MaxEntries any    `mapstructure:"CACHE_MEMORY_MAX_ENTRIES" json:"maxEntries"`
 }
 
-func buildConfig(raw rawConfig, vaultEnabled bool, bootstrap vaultBootstrapConfig) (*Config, error) {
+func buildConfig(raw rawConfig, bootstrap vaultBootstrapConfig) (*Config, error) {
 	environment, err := ParseEnvironment(raw.Environment)
 	if err != nil {
 		return nil, fmt.Errorf("parse environment: %w", err)
@@ -534,20 +519,12 @@ func buildConfig(raw rawConfig, vaultEnabled bool, bootstrap vaultBootstrapConfi
 		ConnMaxIdleTime:    pgConnMaxIdleTime,
 	}
 
-	bankTimeout, _ := parseOptionalDurationValue("bankClient.timeout", raw.BankClient.Timeout, 30*time.Second)
-	bankClientCfg := BankClientConfig{
-		BaseURL: strings.TrimSpace(raw.BankClient.BaseURL),
-		Timeout: bankTimeout,
-	}
-
 	cryptoCfg := CryptoConfig{
 		PWDSecretKey: strings.TrimSpace(raw.Crypto.PWDSecretKey),
 		PWDiv:        strings.TrimSpace(raw.Crypto.PWDiv),
 	}
 
 	basicAuthCfg := BasicAuthConfig{
-		Username:      strings.TrimSpace(raw.BasicAuth.Username),
-		Password:      strings.TrimSpace(raw.BasicAuth.Password),
 		EncryptedAuth: strings.TrimSpace(raw.BasicAuth.EncryptedAuth),
 	}
 
@@ -589,12 +566,10 @@ func buildConfig(raw rawConfig, vaultEnabled bool, bootstrap vaultBootstrapConfi
 			RefreshTokenTTL:    refreshTokenTTL,
 			InternalSyncSecret: raw.Auth.InternalSyncSecret,
 		},
-		BasicAuth:  basicAuthCfg,
-		Cache:      cacheCfg,
-		Crypto:     cryptoCfg,
-		BankClient: bankClientCfg,
+		BasicAuth: basicAuthCfg,
+		Cache:     cacheCfg,
+		Crypto:    cryptoCfg,
 		Vault: VaultConfig{
-			Enabled:              vaultEnabled,
 			Address:              bootstrap.Address,
 			Path:                 bootstrap.Path,
 			EncryptionPath:       bootstrap.EncryptionPath,
@@ -799,7 +774,7 @@ func toBool(v any, defaultValue bool) (bool, error) {
 // ===== Direct Env Loader =====
 
 func loadRawConfigFromEnv(envMap map[string]string) rawConfig {
-	mongoURI := resolveFirst(envMap, "MONGO_URI", "MONGODB_URL")
+	mongoURI := resolveFirst(envMap, "MONGODB_URL", "MONGO_URI")
 
 	sentinelDefault := "false"
 	if strings.Contains(resolveFirst(envMap, "REDIS_HOST"), ",") {
@@ -824,7 +799,7 @@ func loadRawConfigFromEnv(envMap map[string]string) rawConfig {
 		},
 		Mongo: rawMongoConfig{
 			URI:                    mongoURI,
-			Database:               resolveFirst(envMap, "MONGO_DATABASE", "MONGODB_DBNAME"),
+			Database:               resolveFirst(envMap, "MONGODB_DBNAME", "MONGO_DATABASE"),
 			Host:                   resolveFirst(envMap, "MONGODB_HOST", "MONGO_HOST"),
 			Port:                   resolveFirst(envMap, "MONGODB_PORT", "MONGO_PORT"),
 			EncryptedBasicAuth:     resolveFirst(envMap, "MONGODB_BASICAUTH", "MONGODB_BASIC_AUTH", "MONGO_BASICAUTH"),
@@ -844,8 +819,6 @@ func loadRawConfigFromEnv(envMap map[string]string) rawConfig {
 			InternalSyncSecret: resolveFirst(envMap, "AUTH_INTERNAL_SYNC_SECRET"),
 		},
 		BasicAuth: rawBasicAuthConfig{
-			Username:      resolveFirst(envMap, "BASIC_AUTH_USERNAME"),
-			Password:      resolveFirst(envMap, "BASIC_AUTH_PASSWORD"),
 			EncryptedAuth: resolveFirst(envMap, "BASIC_BASICAUTH", "BASIC_AUTH_ENCRYPTED"),
 		},
 		Postgres: rawPostgresConfig{
@@ -887,10 +860,6 @@ func loadRawConfigFromEnv(envMap map[string]string) rawConfig {
 		Crypto: rawCryptoConfig{
 			PWDSecretKey: resolveFirst(envMap, "PWDSecretKey", "PWD_SECRET_KEY"),
 			PWDiv:        resolveFirst(envMap, "PWDiv", "PWD_IV", "IV"),
-		},
-		BankClient: rawBankClientConfig{
-			BaseURL: resolveFirst(envMap, "BANK_BASE_URL", "CAS_BASE_URL", "MASTERCARD_BASE_URL"),
-			Timeout: resolveFirstDefault(envMap, "30s", "BANK_TIMEOUT"),
 		},
 	}
 }
@@ -1260,4 +1229,23 @@ func resolveFirstDefault(envMap map[string]string, defaultValue string, keys ...
 		return defaultValue
 	}
 	return val
+}
+
+// Decode decodes a map or struct into a target destination using mapstructure tags.
+// It supports weak typing, string-to-duration conversion, and comma-separated slices.
+func Decode(input any, output any) error {
+	decoderConfig := &mapstructure.DecoderConfig{
+		Metadata:         nil,
+		Result:           output,
+		WeaklyTypedInput: true,
+		DecodeHook: mapstructure.ComposeDecodeHookFunc(
+			mapstructure.StringToTimeDurationHookFunc(),
+			mapstructure.StringToSliceHookFunc(","),
+		),
+	}
+	decoder, err := mapstructure.NewDecoder(decoderConfig)
+	if err != nil {
+		return fmt.Errorf("create mapstructure decoder: %w", err)
+	}
+	return decoder.Decode(input)
 }

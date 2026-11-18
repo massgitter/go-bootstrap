@@ -176,8 +176,8 @@ func TestLoadMicroserviceEnvs(t *testing.T) {
 	if cfg.Cache.Redis.EncryptedBasicAuth != "rediscipher.redistag" {
 		t.Errorf("expected Redis EncryptedBasicAuth, got %s", cfg.Cache.Redis.EncryptedBasicAuth)
 	}
-	if cfg.BasicAuth.Username != "admin" || cfg.BasicAuth.EncryptedAuth != "authcipher.authtag" {
-		t.Errorf("expected BasicAuth username/encryptedAuth, got %+v", cfg.BasicAuth)
+	if cfg.BasicAuth.EncryptedAuth != "authcipher.authtag" {
+		t.Errorf("expected BasicAuth encryptedAuth, got %+v", cfg.BasicAuth)
 	}
 	if cfg.Crypto.PWDSecretKey != "my32bytesecretkey01234567890123" || cfg.Crypto.PWDiv != "my12byteiv12" {
 		t.Errorf("expected Crypto vault keys, got %+v", cfg.Crypto)
@@ -242,9 +242,6 @@ func TestLoadVaultProductionFormat(t *testing.T) {
 		t.Fatalf("Load from mock production Vault failed: %v", err)
 	}
 
-	if !cfg.Vault.Enabled {
-		t.Errorf("expected cfg.Vault.Enabled to be true")
-	}
 	if cfg.Vault.Address != server.URL {
 		t.Errorf("expected Vault address %s, got %s", server.URL, cfg.Vault.Address)
 	}
@@ -406,11 +403,6 @@ func TestSuperapCardsMSCompatibility(t *testing.T) {
 	if cfg.Mongo.EncryptedBasicAuth != "mongo-auth-hash.tag" {
 		t.Errorf("expected normalized MONGODB_BASICAUTH, got %s", cfg.Mongo.EncryptedBasicAuth)
 	}
-
-	// 4. Bank client Mastercard fields
-	if cfg.BankClient.BaseURL != "https://api.mastercard.com" {
-		t.Errorf("expected BankClient BaseURL from MASTERCARD_BASE_URL, got %s", cfg.BankClient.BaseURL)
-	}
 }
 
 func TestSharedProductionSecretWithoutServiceName(t *testing.T) {
@@ -488,5 +480,71 @@ func TestZeroToleranceForHardcodedFallbacks(t *testing.T) {
 	_, err := Load()
 	if err == nil {
 		t.Fatal("expected failure when Mongo URI is missing, got nil (hardcoded fallback was unexpectedly used)")
+	}
+}
+
+func TestMapstructureDecode(t *testing.T) {
+	vaultData := map[string]any{
+		"MONGODB_URL":                 "mongodb://mongo.bank.internal:27017",
+		"MONGODB_DBNAME":              "prod_mongo_db",
+		"MONGODB_BASICAUTH":           "mongo_cipher.tag",
+		"POSTGRES_DATABASE_HOST":      "pg.bank.internal",
+		"POSTGRES_DATABASE_PORT":      5432,
+		"POSTGRES_DATABASE_NAME":      "prod_pg_db",
+		"POSTGRES_DATABASE_BASICAUTH": "pg_cipher.tag",
+		"REDIS_HOST":                  "redis.bank.internal",
+		"REDIS_PORT":                  6379,
+		"REDIS_BASICAUTH":             "redis_cipher.tag",
+		"BASIC_BASICAUTH":             "basic_cipher.tag",
+		"_JWTSECRET":                  "secret-jwt-123456",
+		"PWDSecretKey":                "pwd-secret-key-32bytes1234567890",
+		"PWDiv":                       "pwd-iv-12bytes",
+		"HTTP_PORT":                   8080,
+		"NODE_ENV":                    "production",
+	}
+
+	var cfg Config
+	if err := Decode(vaultData, &cfg); err != nil {
+		t.Fatalf("Decode failed: %v", err)
+	}
+
+	if cfg.Mongo.Database != "prod_mongo_db" {
+		t.Errorf("expected Mongo.Database 'prod_mongo_db', got %s", cfg.Mongo.Database)
+	}
+	if cfg.Mongo.URI != "mongodb://mongo.bank.internal:27017" {
+		t.Errorf("expected Mongo.URI 'mongodb://mongo.bank.internal:27017', got %s", cfg.Mongo.URI)
+	}
+	if cfg.Mongo.EncryptedBasicAuth != "mongo_cipher.tag" {
+		t.Errorf("expected Mongo.EncryptedBasicAuth 'mongo_cipher.tag', got %s", cfg.Mongo.EncryptedBasicAuth)
+	}
+	if cfg.Postgres.Database != "prod_pg_db" {
+		t.Errorf("expected Postgres.Database 'prod_pg_db', got %s", cfg.Postgres.Database)
+	}
+	if cfg.Postgres.Host != "pg.bank.internal" || cfg.Postgres.Port != 5432 {
+		t.Errorf("expected Postgres host:port pg.bank.internal:5432, got %s:%d", cfg.Postgres.Host, cfg.Postgres.Port)
+	}
+	if cfg.Postgres.EncryptedBasicAuth != "pg_cipher.tag" {
+		t.Errorf("expected Postgres.EncryptedBasicAuth 'pg_cipher.tag', got %s", cfg.Postgres.EncryptedBasicAuth)
+	}
+	if cfg.Cache.Redis.Host != "redis.bank.internal" || cfg.Cache.Redis.Port != 6379 {
+		t.Errorf("expected Redis host:port redis.bank.internal:6379, got %s:%d", cfg.Cache.Redis.Host, cfg.Cache.Redis.Port)
+	}
+	if cfg.Cache.Redis.EncryptedBasicAuth != "redis_cipher.tag" {
+		t.Errorf("expected Redis.EncryptedBasicAuth 'redis_cipher.tag', got %s", cfg.Cache.Redis.EncryptedBasicAuth)
+	}
+	if cfg.BasicAuth.EncryptedAuth != "basic_cipher.tag" {
+		t.Errorf("expected BasicAuth.EncryptedAuth 'basic_cipher.tag', got %s", cfg.BasicAuth.EncryptedAuth)
+	}
+	if cfg.Auth.JWTSecret != "secret-jwt-123456" {
+		t.Errorf("expected Auth.JWTSecret 'secret-jwt-123456', got %s", cfg.Auth.JWTSecret)
+	}
+	if cfg.Crypto.PWDSecretKey != "pwd-secret-key-32bytes1234567890" {
+		t.Errorf("expected Crypto.PWDSecretKey, got %s", cfg.Crypto.PWDSecretKey)
+	}
+	if cfg.Crypto.PWDiv != "pwd-iv-12bytes" {
+		t.Errorf("expected Crypto.PWDiv, got %s", cfg.Crypto.PWDiv)
+	}
+	if cfg.HTTP.Port != 8080 {
+		t.Errorf("expected HTTP.Port 8080, got %d", cfg.HTTP.Port)
 	}
 }
