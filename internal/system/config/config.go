@@ -103,7 +103,6 @@ type CacheConfig struct {
 }
 
 type RedisConfig struct {
-	Enabled            bool          `json:"enabled"`
 	Address            string        `json:"address"`
 	Host               string        `json:"host,omitempty"`
 	Port               int           `json:"port,omitempty"`
@@ -150,7 +149,6 @@ type VaultConfig struct {
 }
 
 type PostgresConfig struct {
-	Enabled            bool          `json:"enabled"`
 	URI                string        `json:"uri,omitempty"`
 	Host               string        `json:"host"`
 	Port               int           `json:"port"`
@@ -276,16 +274,14 @@ func (c Config) Validate() error {
 		problems = append(problems, "http rate limit per minute must not be negative")
 	}
 
-	if c.Cache.Redis.Enabled {
-		if strings.TrimSpace(c.Cache.Redis.Address) == "" && strings.TrimSpace(c.Cache.Redis.Host) == "" && len(c.Cache.Redis.SentinelAddrs) == 0 {
-			problems = append(problems, "cache.redis.address or cache.redis.host must be set when cache.redis.enabled is true")
-		}
-		if c.Cache.Redis.DB < 0 {
-			problems = append(problems, "cache.redis.db must not be negative")
-		}
-		if c.Cache.Redis.DialTimeout <= 0 || c.Cache.Redis.ReadTimeout <= 0 || c.Cache.Redis.WriteTimeout <= 0 {
-			problems = append(problems, "cache.redis timeouts must be greater than zero when enabled")
-		}
+	if strings.TrimSpace(c.Cache.Redis.Address) == "" && strings.TrimSpace(c.Cache.Redis.Host) == "" && len(c.Cache.Redis.SentinelAddrs) == 0 {
+		problems = append(problems, "cache.redis.address or cache.redis.host must be set")
+	}
+	if c.Cache.Redis.DB < 0 {
+		problems = append(problems, "cache.redis.db must not be negative")
+	}
+	if c.Cache.Redis.DialTimeout <= 0 || c.Cache.Redis.ReadTimeout <= 0 || c.Cache.Redis.WriteTimeout <= 0 {
+		problems = append(problems, "cache.redis timeouts must be greater than zero")
 	}
 	if c.Cache.Memory.Enabled {
 		if c.Cache.Memory.DefaultTTL <= 0 {
@@ -296,20 +292,18 @@ func (c Config) Validate() error {
 		}
 	}
 
-	if c.Postgres.Enabled {
-		if strings.TrimSpace(c.Postgres.URI) == "" {
-			if strings.TrimSpace(c.Postgres.Host) == "" {
-				problems = append(problems, "postgres.host must be set when postgres.enabled is true and uri is not provided")
-			}
-			if c.Postgres.Port <= 0 {
-				problems = append(problems, "postgres.port must be positive when postgres.enabled is true and uri is not provided")
-			}
-			if strings.TrimSpace(c.Postgres.User) == "" && strings.TrimSpace(c.Postgres.EncryptedBasicAuth) == "" {
-				problems = append(problems, "postgres.user or postgres.encryptedBasicAuth must be set when postgres.enabled is true and uri is not provided")
-			}
-			if strings.TrimSpace(c.Postgres.Database) == "" {
-				problems = append(problems, "postgres.database must be set when postgres.enabled is true and uri is not provided")
-			}
+	if strings.TrimSpace(c.Postgres.URI) == "" {
+		if strings.TrimSpace(c.Postgres.Host) == "" {
+			problems = append(problems, "postgres.host must be set when uri is not provided")
+		}
+		if c.Postgres.Port <= 0 {
+			problems = append(problems, "postgres.port must be positive when uri is not provided")
+		}
+		if strings.TrimSpace(c.Postgres.User) == "" && strings.TrimSpace(c.Postgres.EncryptedBasicAuth) == "" {
+			problems = append(problems, "postgres.user or postgres.encryptedBasicAuth must be set when uri is not provided")
+		}
+		if strings.TrimSpace(c.Postgres.Database) == "" {
+			problems = append(problems, "postgres.database must be set when uri is not provided")
 		}
 	}
 
@@ -342,7 +336,6 @@ type rawBasicAuthConfig struct {
 }
 
 type rawPostgresConfig struct {
-	Enabled            any    `json:"enabled"`
 	URI                string `json:"uri,omitempty"`
 	Host               string `json:"host"`
 	Port               any    `json:"port"`
@@ -410,7 +403,6 @@ type rawCacheConfig struct {
 }
 
 type rawRedisConfig struct {
-	Enabled            any      `json:"enabled"`
 	Address            string   `json:"address"`
 	Host               string   `json:"host,omitempty"`
 	Port               any      `json:"port,omitempty"`
@@ -511,7 +503,6 @@ func buildConfig(raw rawConfig, vaultEnabled bool, bootstrap vaultBootstrapConfi
 		return nil, err
 	}
 
-	pgEnabled, _ := toBool(raw.Postgres.Enabled, false)
 	pgPort, _ := toInt("postgres.port", raw.Postgres.Port)
 	if pgPort == 0 {
 		pgPort = 5432
@@ -528,7 +519,6 @@ func buildConfig(raw rawConfig, vaultEnabled bool, bootstrap vaultBootstrapConfi
 	pgConnMaxIdleTime, _ := parseOptionalDurationValue("postgres.connMaxIdleTime", raw.Postgres.ConnMaxIdleTime, 5*time.Minute)
 
 	postgresCfg := PostgresConfig{
-		Enabled:            pgEnabled,
 		URI:                strings.TrimSpace(raw.Postgres.URI),
 		Host:               strings.TrimSpace(raw.Postgres.Host),
 		Port:               pgPort,
@@ -622,55 +612,50 @@ func buildConfig(raw rawConfig, vaultEnabled bool, bootstrap vaultBootstrapConfi
 }
 
 func buildCacheConfig(raw rawCacheConfig) (CacheConfig, error) {
-	redisEnabled, _ := toBool(raw.Redis.Enabled, false)
-	var redisCfg RedisConfig
-	if redisEnabled {
-		addr := strings.TrimSpace(raw.Redis.Address)
-		host := strings.TrimSpace(raw.Redis.Host)
-		port, _ := toInt("cache.redis.port", raw.Redis.Port)
-		if port == 0 {
-			port = 6379
-		}
-		if addr == "" && host != "" {
-			addr = fmt.Sprintf("%s:%d", host, port)
-		}
-		if addr == "" && len(raw.Redis.SentinelAddrs) == 0 {
-			return CacheConfig{}, errors.New("cache.redis.address or cache.redis.host must be set when cache.redis.enabled is true")
-		}
-		db, _ := toInt("cache.redis.db", raw.Redis.DB)
-		dialTimeout, err := parseOptionalDurationValue("cache.redis.dialTimeout", raw.Redis.DialTimeout, 5*time.Second)
-		if err != nil {
-			return CacheConfig{}, err
-		}
-		readTimeout, err := parseOptionalDurationValue("cache.redis.readTimeout", raw.Redis.ReadTimeout, 3*time.Second)
-		if err != nil {
-			return CacheConfig{}, err
-		}
-		writeTimeout, err := parseOptionalDurationValue("cache.redis.writeTimeout", raw.Redis.WriteTimeout, 3*time.Second)
-		if err != nil {
-			return CacheConfig{}, err
-		}
-		sentinelEnabled, _ := toBool(raw.Redis.SentinelEnabled, false)
-		masterName := strings.TrimSpace(raw.Redis.MasterName)
-		if sentinelEnabled && masterName == "" {
-			masterName = "mymaster"
-		}
+	addr := strings.TrimSpace(raw.Redis.Address)
+	host := strings.TrimSpace(raw.Redis.Host)
+	port, _ := toInt("cache.redis.port", raw.Redis.Port)
+	if port == 0 {
+		port = 6379
+	}
+	if addr == "" && host != "" {
+		addr = fmt.Sprintf("%s:%d", host, port)
+	}
+	if addr == "" && len(raw.Redis.SentinelAddrs) == 0 {
+		return CacheConfig{}, errors.New("cache.redis.address or cache.redis.host must be set")
+	}
+	db, _ := toInt("cache.redis.db", raw.Redis.DB)
+	dialTimeout, err := parseOptionalDurationValue("cache.redis.dialTimeout", raw.Redis.DialTimeout, 5*time.Second)
+	if err != nil {
+		return CacheConfig{}, err
+	}
+	readTimeout, err := parseOptionalDurationValue("cache.redis.readTimeout", raw.Redis.ReadTimeout, 3*time.Second)
+	if err != nil {
+		return CacheConfig{}, err
+	}
+	writeTimeout, err := parseOptionalDurationValue("cache.redis.writeTimeout", raw.Redis.WriteTimeout, 3*time.Second)
+	if err != nil {
+		return CacheConfig{}, err
+	}
+	sentinelEnabled, _ := toBool(raw.Redis.SentinelEnabled, false)
+	masterName := strings.TrimSpace(raw.Redis.MasterName)
+	if sentinelEnabled && masterName == "" {
+		masterName = "mymaster"
+	}
 
-		redisCfg = RedisConfig{
-			Enabled:            true,
-			Address:            addr,
-			Host:               host,
-			Port:               port,
-			Password:           raw.Redis.Password,
-			EncryptedBasicAuth: strings.TrimSpace(raw.Redis.EncryptedBasicAuth),
-			SentinelEnabled:    sentinelEnabled,
-			MasterName:         masterName,
-			SentinelAddrs:      raw.Redis.SentinelAddrs,
-			DB:                 db,
-			DialTimeout:        dialTimeout,
-			ReadTimeout:        readTimeout,
-			WriteTimeout:       writeTimeout,
-		}
+	redisCfg := RedisConfig{
+		Address:            addr,
+		Host:               host,
+		Port:               port,
+		Password:           raw.Redis.Password,
+		EncryptedBasicAuth: strings.TrimSpace(raw.Redis.EncryptedBasicAuth),
+		SentinelEnabled:    sentinelEnabled,
+		MasterName:         masterName,
+		SentinelAddrs:      raw.Redis.SentinelAddrs,
+		DB:                 db,
+		DialTimeout:        dialTimeout,
+		ReadTimeout:        readTimeout,
+		WriteTimeout:       writeTimeout,
 	}
 
 	memoryEnabled, _ := toBool(raw.Memory.Enabled, false)
@@ -816,16 +801,6 @@ func toBool(v any, defaultValue bool) (bool, error) {
 func loadRawConfigFromEnv(envMap map[string]string) rawConfig {
 	mongoURI := resolveFirst(envMap, "MONGO_URI", "MONGODB_URL")
 
-	pgDefault := "false"
-	if resolveFirst(envMap, "PG_URI", "POSTGRES_URI", "DATABASE_URL", "POSTGRES_DATABASE_HOST", "POSTGRES_HOST", "DB_HOST", "CAS_DB", "LOCAL_CARDS_DB", "CARDLESS_WITHDRAWAL_DB", "MASTERCARD_DB") != "" {
-		pgDefault = "true"
-	}
-
-	redisDefault := "false"
-	if resolveFirst(envMap, "REDIS_HOST", "CACHE_REDIS_ADDRESS", "CACHE_REDIS_HOST") != "" {
-		redisDefault = "true"
-	}
-
 	sentinelDefault := "false"
 	if strings.Contains(resolveFirst(envMap, "REDIS_HOST"), ",") {
 		sentinelDefault = "true"
@@ -874,7 +849,6 @@ func loadRawConfigFromEnv(envMap map[string]string) rawConfig {
 			EncryptedAuth: resolveFirst(envMap, "BASIC_BASICAUTH", "BASIC_AUTH_ENCRYPTED"),
 		},
 		Postgres: rawPostgresConfig{
-			Enabled:            resolveFirstDefault(envMap, pgDefault, "DB_ENABLED", "POSTGRES_ENABLED"),
 			URI:                resolveFirst(envMap, "PG_URI", "POSTGRES_URI", "DATABASE_URL"),
 			Host:               resolveFirst(envMap, "POSTGRES_DATABASE_HOST", "POSTGRES_HOST", "DB_HOST"),
 			Port:               resolveFirst(envMap, "POSTGRES_DATABASE_PORT", "POSTGRES_PORT", "DB_PORT"),
@@ -891,7 +865,6 @@ func loadRawConfigFromEnv(envMap map[string]string) rawConfig {
 		},
 		Cache: rawCacheConfig{
 			Redis: rawRedisConfig{
-				Enabled:            resolveFirstDefault(envMap, redisDefault, "REDIS_ENABLED", "CACHE_REDIS_ENABLED"),
 				Address:            resolveFirst(envMap, "CACHE_REDIS_ADDRESS", "REDIS_ADDRESS"),
 				Host:               resolveFirst(envMap, "REDIS_HOST", "CACHE_REDIS_HOST"),
 				Port:               resolveFirstDefault(envMap, "6379", "REDIS_PORT", "CACHE_REDIS_PORT"),

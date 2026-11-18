@@ -22,10 +22,6 @@ type Client struct {
 // and optional AES-GCM Vault-encrypted BasicAuth decryption.
 // vaultKeys can optionally pass (secretKey, iv) for decrypting cfg.EncryptedBasicAuth.
 func Connect(ctx context.Context, cfg config.RedisConfig, vaultKeys ...string) (*Client, error) {
-	if !cfg.Enabled {
-		return nil, errors.New("redis is disabled")
-	}
-
 	password := cfg.Password
 	if cfg.EncryptedBasicAuth != "" {
 		var secretKey, iv string

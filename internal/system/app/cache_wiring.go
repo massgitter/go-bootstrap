@@ -22,8 +22,8 @@ func newModuleCache[V any](deps *RuntimeDependencies, cfg config.Config, keyPref
 	return platformcache.NewCache[V](redisClient, keyPrefix, cfg.Cache.Memory.Enabled, cfg.Cache.Memory.DefaultTTL, cfg.Cache.Memory.MaxEntries)
 }
 
-func cachingEnabled(cfg config.Config) bool {
-	return cfg.Cache.Redis.Enabled || cfg.Cache.Memory.Enabled
+func cachingEnabled(_ config.Config) bool {
+	return true
 }
 
 func newRateLimitStore(deps RuntimeDependencies) appmiddleware.RateLimitStore {

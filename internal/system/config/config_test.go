@@ -29,6 +29,20 @@ func TestConfigValidation(t *testing.T) {
 			Database:       "test_db",
 			ConnectTimeout: 5 * time.Second,
 		},
+		Postgres: PostgresConfig{
+			Host:     "localhost",
+			Port:     5432,
+			User:     "postgres",
+			Database: "superapp",
+		},
+		Cache: CacheConfig{
+			Redis: RedisConfig{
+				Address:      "localhost:6379",
+				DialTimeout:  5 * time.Second,
+				ReadTimeout:  3 * time.Second,
+				WriteTimeout: 3 * time.Second,
+			},
+		},
 		Auth: AuthConfig{
 			JWTSecret:       "a-very-secret-signing-key-for-testing",
 			AccessTokenTTL:  time.Hour,
@@ -47,25 +61,20 @@ func TestConfigValidation(t *testing.T) {
 	}
 	cfg.HTTP.Port = 8080
 
-	// Test Postgres validation when enabled
-	cfg.Postgres = PostgresConfig{
-		Enabled:  true,
-		Host:     "localhost",
-		Port:     5432,
-		User:     "postgres",
-		Database: "superapp",
-	}
-	if err := cfg.Validate(); err != nil {
-		t.Fatalf("expected valid postgres config, got: %v", err)
-	}
-
+	// Test Postgres DSN
 	if dsn := cfg.Postgres.DSN(); dsn != "host=localhost port=5432 user=postgres password= dbname=superapp sslmode=disable" {
 		t.Fatalf("unexpected DSN output: %s", dsn)
 	}
 
 	cfg.Postgres.Host = ""
 	if err := cfg.Validate(); err == nil {
-		t.Fatal("expected error on empty postgres host when enabled, got nil")
+		t.Fatal("expected error on empty postgres host, got nil")
+	}
+	cfg.Postgres.Host = "localhost"
+
+	cfg.Cache.Redis.Address = ""
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("expected error on empty redis address, got nil")
 	}
 }
 
@@ -74,10 +83,18 @@ func TestLoadDirectEnv(t *testing.T) {
 	os.Setenv("AUTH_JWT_SECRET", "super-secret-key-1234567890123456")
 	os.Setenv("MONGO_URI", "mongodb://test-cluster:27017")
 	os.Setenv("MONGO_DATABASE", "test_db")
+	os.Setenv("POSTGRES_DATABASE_HOST", "postgres-cluster")
+	os.Setenv("POSTGRES_DATABASE_USER", "postgres")
+	os.Setenv("POSTGRES_DATABASE_NAME", "postgres_db")
+	os.Setenv("REDIS_HOST", "redis-cluster")
 	defer os.Unsetenv("ENVIRONMENT")
 	defer os.Unsetenv("AUTH_JWT_SECRET")
 	defer os.Unsetenv("MONGO_URI")
 	defer os.Unsetenv("MONGO_DATABASE")
+	defer os.Unsetenv("POSTGRES_DATABASE_HOST")
+	defer os.Unsetenv("POSTGRES_DATABASE_USER")
+	defer os.Unsetenv("POSTGRES_DATABASE_NAME")
+	defer os.Unsetenv("REDIS_HOST")
 
 	cfg, err := Load()
 	if err != nil {
@@ -88,6 +105,12 @@ func TestLoadDirectEnv(t *testing.T) {
 	}
 	if cfg.Mongo.URI != "mongodb://test-cluster:27017" {
 		t.Fatalf("expected Mongo URI 'mongodb://test-cluster:27017', got %q", cfg.Mongo.URI)
+	}
+	if cfg.Postgres.Host != "postgres-cluster" {
+		t.Fatalf("expected Postgres Host 'postgres-cluster', got %q", cfg.Postgres.Host)
+	}
+	if cfg.Cache.Redis.Host != "redis-cluster" {
+		t.Fatalf("expected Redis Host 'redis-cluster', got %q", cfg.Cache.Redis.Host)
 	}
 }
 
@@ -103,12 +126,10 @@ func TestLoadMicroserviceEnvs(t *testing.T) {
 		"POSTGRES_DATABASE_HOST":      "pg-host",
 		"POSTGRES_DATABASE_PORT":      "5433",
 		"POSTGRES_DATABASE_BASICAUTH": "pgcipher.pgtag",
-		"DB_ENABLED":                  "true",
 		"REDIS_HOST":                  "sentinel1,sentinel2",
 		"REDIS_PORT":                  "26379",
 		"REDIS_BASICAUTH":             "rediscipher.redistag",
 		"REDIS_SENTINEL_ENABLED":      "true",
-		"REDIS_ENABLED":               "true",
 		"BASIC_AUTH_USERNAME":         "admin",
 		"BASIC_BASICAUTH":             "authcipher.authtag",
 		"PWDSecretKey":                "my32bytesecretkey01234567890123",
@@ -239,17 +260,11 @@ func TestLoadVaultProductionFormat(t *testing.T) {
 	if cfg.Mongo.URI != "mongodb://mongo.bank.internal:27017" {
 		t.Errorf("expected Mongo URI, got %s", cfg.Mongo.URI)
 	}
-	if !cfg.Postgres.Enabled {
-		t.Errorf("expected Postgres to be auto-enabled by presence of host")
-	}
 	if cfg.Postgres.Host != "postgres.bank.internal" {
 		t.Errorf("expected Postgres host 'postgres.bank.internal', got %s", cfg.Postgres.Host)
 	}
 	if cfg.Postgres.Database != "cas_prod_db" {
 		t.Errorf("expected Postgres db 'cas_prod_db', got %s", cfg.Postgres.Database)
-	}
-	if !cfg.Cache.Redis.Enabled {
-		t.Errorf("expected Redis to be auto-enabled")
 	}
 	if !cfg.Cache.Redis.SentinelEnabled {
 		t.Errorf("expected Redis SentinelEnabled to be auto-detected from comma-separated host")
@@ -285,6 +300,17 @@ func TestLoadVaultNestedFormat(t *testing.T) {
 					},
 					"auth": map[string]any{
 						"jwtSecret": "nested-secret-01234567890123456789",
+					},
+					"postgres": map[string]any{
+						"host":     "nested-postgres",
+						"port":     5432,
+						"user":     "nested_user",
+						"database": "nested_db",
+					},
+					"cache": map[string]any{
+						"redis": map[string]any{
+							"address": "nested-redis:6379",
+						},
 					},
 				},
 			},

@@ -77,27 +77,23 @@ func BootstrapInfrastructureDependencies(ctx context.Context, cfg config.Config)
 	deps.Mongo = client
 	deps.ShutdownFunc = append(deps.ShutdownFunc, client.Close)
 
-	// 2. Connect PostgreSQL (when enabled)
-	if cfg.Postgres.Enabled {
-		pgDB, err := postgres.Open(ctx, cfg.Postgres, nil, cfg.Crypto.PWDSecretKey, cfg.Crypto.PWDiv)
-		if err != nil {
-			return RuntimeDependencies{}, fmt.Errorf("bootstrap postgres: %w", err)
-		}
-		deps.Postgres = pgDB
-		deps.ShutdownFunc = append(deps.ShutdownFunc, func(context.Context) error {
-			return postgres.Close(pgDB)
-		})
+	// 2. Connect PostgreSQL
+	pgDB, err := postgres.Open(ctx, cfg.Postgres, nil, cfg.Crypto.PWDSecretKey, cfg.Crypto.PWDiv)
+	if err != nil {
+		return RuntimeDependencies{}, fmt.Errorf("bootstrap postgres: %w", err)
 	}
+	deps.Postgres = pgDB
+	deps.ShutdownFunc = append(deps.ShutdownFunc, func(context.Context) error {
+		return postgres.Close(pgDB)
+	})
 
-	// 3. Connect Redis (optional)
-	if cfg.Cache.Redis.Enabled {
-		redisClient, err := rediscache.Connect(ctx, cfg.Cache.Redis, cfg.Crypto.PWDSecretKey, cfg.Crypto.PWDiv)
-		if err != nil {
-			return RuntimeDependencies{}, fmt.Errorf("bootstrap redis: %w", err)
-		}
-		deps.Redis = redisClient
-		deps.ShutdownFunc = append(deps.ShutdownFunc, func(context.Context) error { return redisClient.Close() })
+	// 3. Connect Redis
+	redisClient, err := rediscache.Connect(ctx, cfg.Cache.Redis, cfg.Crypto.PWDSecretKey, cfg.Crypto.PWDiv)
+	if err != nil {
+		return RuntimeDependencies{}, fmt.Errorf("bootstrap redis: %w", err)
 	}
+	deps.Redis = redisClient
+	deps.ShutdownFunc = append(deps.ShutdownFunc, func(context.Context) error { return redisClient.Close() })
 
 	// 4. Background Scheduler
 	sched := scheduler.New(nil)

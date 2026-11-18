@@ -9,10 +9,13 @@ import (
 	"go-bootstrap/internal/system/platform/crypto"
 )
 
-func TestConnectDisabled(t *testing.T) {
-	_, err := Connect(context.Background(), config.RedisConfig{Enabled: false})
+func TestConnectFailedPing(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+
+	_, err := Connect(ctx, config.RedisConfig{Address: "127.0.0.1:1"})
 	if err == nil {
-		t.Fatal("expected error when redis is disabled, got nil")
+		t.Fatal("expected error when connecting to unreachable redis, got nil")
 	}
 }
 
@@ -27,7 +30,6 @@ func TestEncryptedBasicAuthResolution(t *testing.T) {
 
 	// Missing keys
 	cfg := config.RedisConfig{
-		Enabled:            true,
 		Address:            "127.0.0.1:6379",
 		EncryptedBasicAuth: encrypted,
 	}
@@ -38,7 +40,6 @@ func TestEncryptedBasicAuthResolution(t *testing.T) {
 
 	// Invalid encrypted value
 	_, err = Connect(context.Background(), config.RedisConfig{
-		Enabled:            true,
 		Address:            "127.0.0.1:6379",
 		EncryptedBasicAuth: "invalid-cipher",
 	}, key, iv)
@@ -50,7 +51,6 @@ func TestEncryptedBasicAuthResolution(t *testing.T) {
 func TestSentinelAddressResolution(t *testing.T) {
 	// Sentinel enabled without addresses or host
 	cfg := config.RedisConfig{
-		Enabled:         true,
 		SentinelEnabled: true,
 	}
 	_, err := Connect(context.Background(), cfg)
@@ -60,7 +60,6 @@ func TestSentinelAddressResolution(t *testing.T) {
 
 	// Sentinel enabled with Host list and Port
 	cfg = config.RedisConfig{
-		Enabled:         true,
 		SentinelEnabled: true,
 		Host:            "10.0.0.1, 10.0.0.2",
 		Port:            26379,
