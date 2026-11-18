@@ -41,7 +41,7 @@ type Config struct {
 	BasicAuth       BasicAuthConfig `mapstructure:"basicAuth"`
 	Cache           CacheConfig     `mapstructure:"cache"`
 	Crypto          CryptoConfig    `mapstructure:"crypto"`
-	DashenSMSURL    string          `mapstructure:"DASHEN_SMS_URL"`
+	DashenSMSURL    string          `mapstructure:"dashenSmsUrl"`
 	SMS             SMSConfig       `mapstructure:"sms"`
 }
 
@@ -332,7 +332,7 @@ func (r RedisConfig) LogValue() slog.Value {
 
 type MemoryConfig struct {
 	Enabled    bool          `mapstructure:"enabled"`
-	DefaultTTL time.Duration `mapstructure:"defaultTTL"`
+	DefaultTTL time.Duration `mapstructure:"defaultTtl"`
 	MaxEntries int           `mapstructure:"maxEntries"`
 }
 
@@ -419,7 +419,7 @@ func (c CryptoConfig) LogValue() slog.Value {
 
 type SMSConfig struct {
 	URL          string        `mapstructure:"url"`
-	DashenSMSURL string        `mapstructure:"DASHEN_SMS_URL"`
+	DashenSMSURL string        `mapstructure:"dashenSmsUrl"`
 	Timeout      time.Duration `mapstructure:"timeout"`
 }
 
@@ -437,7 +437,7 @@ func (s SMSConfig) LogValue() slog.Value {
 		url = s.URL
 	}
 	return slog.GroupValue(
-		slog.String("DASHEN_SMS_URL", MaskURI(url)),
+		slog.String("dashenSmsUrl", MaskURI(url)),
 		slog.Duration("timeout", s.Timeout),
 	)
 }
@@ -1043,6 +1043,7 @@ func routeFlatKey(m map[string]any, k string, v any) {
 	case "CACHE_MEMORY_ENABLED":
 		setPath(m, []string{"cache", "memory", "enabled"}, v)
 	case "CACHE_MEMORY_DEFAULT_TTL":
+		setPath(m, []string{"cache", "memory", "defaultTtl"}, v)
 		setPath(m, []string{"cache", "memory", "defaultTTL"}, v)
 	case "CACHE_MEMORY_MAX_ENTRIES":
 		setPath(m, []string{"cache", "memory", "maxEntries"}, v)
@@ -1054,9 +1055,11 @@ func routeFlatKey(m map[string]any, k string, v any) {
 		setPath(m, []string{"crypto", "pwdIv"}, v)
 
 	// SMS & Notification Gateway
-	case "DASHEN_SMS_URL", "SMS_URL", "DASHEN_SMS_BASE_URL":
+	case "DASHEN_SMS_URL", "SMS_URL", "DASHEN_SMS_BASE_URL", "DASHEN_SMSURL":
+		m["dashenSmsUrl"] = v
 		m["DASHEN_SMS_URL"] = v
 		setPath(m, []string{"sms", "url"}, v)
+		setPath(m, []string{"sms", "dashenSmsUrl"}, v)
 		setPath(m, []string{"sms", "DASHEN_SMS_URL"}, v)
 	case "DASHEN_SMS_TIMEOUT", "SMS_TIMEOUT":
 		setPath(m, []string{"sms", "timeout"}, v)

@@ -176,7 +176,7 @@ type Config struct {
 	BasicAuth       config.BasicAuthConfig `mapstructure:"basicAuth"`
 	Cache           config.CacheConfig     `mapstructure:"cache"`
 	Crypto          config.CryptoConfig    `mapstructure:"crypto"`
-	DashenSMSURL    string                 `mapstructure:"DASHEN_SMS_URL"`
+	DashenSMSURL    string                 `mapstructure:"dashenSmsUrl"`
 	Card            CardConfig             `mapstructure:"card"`
 }
 
@@ -199,7 +199,7 @@ type Config struct {
 	BasicAuth       config.BasicAuthConfig `mapstructure:"basicAuth"`
 	Cache           config.CacheConfig     `mapstructure:"cache"`
 	Crypto          config.CryptoConfig    `mapstructure:"crypto"`
-	DashenSMSURL    string                 `mapstructure:"DASHEN_SMS_URL"`
+	DashenSMSURL    string                 `mapstructure:"dashenSmsUrl"`
 	Kiosk           KioskConfig            `mapstructure:"kiosk"`
 }
 

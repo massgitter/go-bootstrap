@@ -998,6 +998,32 @@ func TestConfigBasePathEnvRouting(t *testing.T) {
 	}
 }
 
+func TestCamelCaseMapstructure(t *testing.T) {
+	input := map[string]any{
+		"dashenSmsUrl": "http://sms.bank.internal:8080",
+		"cache": map[string]any{
+			"memory": map[string]any{
+				"defaultTtl": "10m",
+				"maxEntries": 500,
+			},
+		},
+	}
+
+	var cfg Config
+	if err := Decode(input, &cfg); err != nil {
+		t.Fatalf("failed to decode: %v", err)
+	}
+	applyDefaults(&cfg)
+
+	if cfg.DashenSMSURL != "http://sms.bank.internal:8080" {
+		t.Errorf("expected DashenSMSURL 'http://sms.bank.internal:8080', got %q", cfg.DashenSMSURL)
+	}
+	if cfg.Cache.Memory.DefaultTTL != 10*time.Minute {
+		t.Errorf("expected Cache.Memory.DefaultTTL 10m, got %v", cfg.Cache.Memory.DefaultTTL)
+	}
+}
+
+
 
 
 
