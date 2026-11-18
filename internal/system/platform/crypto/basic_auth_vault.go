@@ -89,6 +89,17 @@ func DecodeEncryptedBasicAuth(encryptedBasicAuth string, secretKey, iv string) (
 	return u, p, nil
 }
 
+// EncryptBasicAuth encrypts username and password using AES-256-GCM, matching the Node/TS crypto snippet.
+// It returns "<hexCipher>.<hexAuthTag>".
+func EncryptBasicAuth(username, password, secretKey, iv string) (string, error) {
+	return EncodeEncryptedBasicAuth(username, password, secretKey, iv)
+}
+
+// DecryptBasicAuth decrypts "<hexCipher>.<hexAuthTag>" into username and password.
+func DecryptBasicAuth(encryptedBasicAuth, secretKey, iv string) (username, password string, err error) {
+	return DecodeEncryptedBasicAuth(encryptedBasicAuth, secretKey, iv)
+}
+
 // EncodeEncryptedBasicAuth is a helper for seeding or testing encrypted basic auth payloads.
 func EncodeEncryptedBasicAuth(username, password string, secretKey, iv string) (string, error) {
 	keyBytes := resolveKeyOrIVBytes(secretKey, 32)

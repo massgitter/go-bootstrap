@@ -52,6 +52,9 @@ func NewRouter(deps Dependencies) http.Handler {
 		writeJSON(w, status, report)
 	})
 
+	cryptoHandler := NewCryptoHandler(deps.Config, deps.Logger)
+	cryptoHandler.RegisterRoutes(router)
+
 	for _, registrar := range deps.Registrars {
 		registrar.RegisterRoutes(router)
 	}
