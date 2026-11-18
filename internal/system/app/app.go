@@ -21,7 +21,7 @@ type App struct {
 	healthService *health.Service
 }
 
-func New(cfg config.Config, logger *slog.Logger, build version.Info, deps RuntimeDependencies) *App {
+func New(cfg config.Config, logger *slog.Logger, build version.Info, deps RuntimeDependencies, addr ...string) *App {
 	healthService := health.NewService(build.ServiceName, cfg.Environment.String(), build)
 	registerInfrastructureReadiness(healthService, deps)
 
@@ -33,8 +33,13 @@ func New(cfg config.Config, logger *slog.Logger, build version.Info, deps Runtim
 		RateLimitStore: newRateLimitStore(deps),
 	})
 
+	serverAddr := ":8080"
+	if len(addr) > 0 && addr[0] != "" {
+		serverAddr = addr[0]
+	}
+
 	server := &http.Server{
-		Addr:              cfg.HTTP.Address(),
+		Addr:              serverAddr,
 		Handler:           router,
 		ReadTimeout:       cfg.HTTP.ReadTimeout,
 		ReadHeaderTimeout: cfg.HTTP.ReadHeaderTimeout,
@@ -49,6 +54,14 @@ func New(cfg config.Config, logger *slog.Logger, build version.Info, deps Runtim
 		server:        server,
 		healthService: healthService,
 	}
+}
+
+func (a *App) SetAddr(addr string) {
+	a.server.Addr = addr
+}
+
+func (a *App) ListenAddr() string {
+	return a.server.Addr
 }
 
 func (a *App) Run(ctx context.Context) error {

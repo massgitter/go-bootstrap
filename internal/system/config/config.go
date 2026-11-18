@@ -49,7 +49,6 @@ type BasicAuthConfig struct {
 }
 
 type HTTPConfig struct {
-	Port                int           `mapstructure:"HTTP_PORT"`
 	ReadTimeout         time.Duration `mapstructure:"HTTP_READ_TIMEOUT"`
 	WriteTimeout        time.Duration `mapstructure:"HTTP_WRITE_TIMEOUT"`
 	IdleTimeout         time.Duration `mapstructure:"HTTP_IDLE_TIMEOUT"`
@@ -57,10 +56,6 @@ type HTTPConfig struct {
 	AllowedOrigins      []string      `mapstructure:"HTTP_ALLOWED_ORIGINS"`
 	MaxRequestBodyBytes int64         `mapstructure:"HTTP_MAX_REQUEST_BODY_BYTES"`
 	RateLimitPerMinute  int           `mapstructure:"HTTP_RATE_LIMIT_PER_MINUTE"`
-}
-
-func (c HTTPConfig) Address() string {
-	return fmt.Sprintf(":%d", c.Port)
 }
 
 type MongoConfig struct {
@@ -248,10 +243,6 @@ func (c Config) Validate() error {
 		problems = append(problems, err.Error())
 	}
 
-	if c.HTTP.Port < 1 || c.HTTP.Port > 65535 {
-		problems = append(problems, "http port must be between 1 and 65535")
-	}
-
 	if c.ShutdownTimeout <= 0 {
 		problems = append(problems, "shutdown timeout must be greater than zero")
 	}
@@ -345,9 +336,6 @@ func applyDefaults(c *Config) {
 	}
 
 	// HTTP Defaults
-	if c.HTTP.Port == 0 {
-		c.HTTP.Port = 8080
-	}
 	if c.HTTP.ReadTimeout == 0 {
 		c.HTTP.ReadTimeout = 10 * time.Second
 	}

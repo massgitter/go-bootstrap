@@ -16,7 +16,6 @@ func TestConfigValidation(t *testing.T) {
 		Environment:     EnvironmentDevelopment,
 		ShutdownTimeout: 5 * time.Second,
 		HTTP: HTTPConfig{
-			Port:                8080,
 			ReadTimeout:         5 * time.Second,
 			WriteTimeout:        5 * time.Second,
 			IdleTimeout:         30 * time.Second,
@@ -52,13 +51,6 @@ func TestConfigValidation(t *testing.T) {
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("expected valid config, got error: %v", err)
 	}
-
-	// Invalidate port
-	cfg.HTTP.Port = 0
-	if err := cfg.Validate(); err == nil {
-		t.Fatal("expected error on invalid port 0, got nil")
-	}
-	cfg.HTTP.Port = 8080
 
 	// Test Postgres DSN
 	if dsn := cfg.Postgres.DSN(); dsn != "host=localhost port=5432 user=postgres password= dbname=superapp sslmode=disable" {
@@ -117,7 +109,6 @@ func TestLoadMicroserviceEnvs(t *testing.T) {
 	envs := map[string]string{
 		"SERVICE_NAME":                "cas-service",
 		"_JWTSECRET":                  "super-secret-key-1234567890123456",
-		"HTTP_PORT":                   "8088",
 		"MONGODB_URL":                 "mongodb://mongo-cluster:27017",
 		"MONGODB_DBNAME":              "cas_db",
 		"MONGODB_BASICAUTH":           "deadbeef.0123456789abcdef",
@@ -145,9 +136,6 @@ func TestLoadMicroserviceEnvs(t *testing.T) {
 		t.Fatalf("Load with microservice envs failed: %v", err)
 	}
 
-	if cfg.HTTP.Port != 8088 {
-		t.Errorf("expected HTTP Port 8088, got %d", cfg.HTTP.Port)
-	}
 	if cfg.Mongo.URI != "mongodb://mongo-cluster:27017" {
 		t.Errorf("expected Mongo URI 'mongodb://mongo-cluster:27017', got %s", cfg.Mongo.URI)
 	}
@@ -199,7 +187,6 @@ func TestLoadVaultProductionFormat(t *testing.T) {
 				"data": map[string]any{
 					"data": map[string]any{
 						"SERVICE_NAME":                "cas-prod-service",
-						"HTTP_PORT":                   8090,
 						"MONGODB_URL":                 "mongodb://mongo.bank.internal:27017",
 						"MONGODB_DBNAME":              "cas_prod_mongo_db",
 						"POSTGRES_DATABASE_NAME":      "cas_prod_db",
@@ -240,9 +227,6 @@ func TestLoadVaultProductionFormat(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load from mock production Vault failed: %v", err)
 	}
-	if cfg.HTTP.Port != 8090 {
-		t.Errorf("expected HTTP Port 8090, got %d", cfg.HTTP.Port)
-	}
 	if cfg.Mongo.URI != "mongodb://mongo.bank.internal:27017" {
 		t.Errorf("expected Mongo URI, got %s", cfg.Mongo.URI)
 	}
@@ -271,9 +255,6 @@ func TestLoadVaultNestedFormat(t *testing.T) {
 				"data": map[string]any{
 					"NODE_ENV":         "production",
 					"SHUTDOWN_TIMEOUT": "15s",
-					"HTTP": map[string]any{
-						"PORT": 9000,
-					},
 					"MONGODB": map[string]any{
 						"URL":    "mongodb://nested-mongo:27017",
 						"DBNAME": "nested_db",
@@ -306,9 +287,6 @@ func TestLoadVaultNestedFormat(t *testing.T) {
 		t.Fatalf("Load from nested Vault failed: %v", err)
 	}
 
-	if cfg.HTTP.Port != 9000 {
-		t.Errorf("expected HTTP Port 9000, got %d", cfg.HTTP.Port)
-	}
 	if cfg.Mongo.Database != "nested_db" {
 		t.Errorf("expected Mongo db 'nested_db', got %s", cfg.Mongo.Database)
 	}
@@ -322,7 +300,6 @@ func TestSuperapCardsMSCompatibility(t *testing.T) {
 			json.NewEncoder(w).Encode(map[string]any{
 				"data": map[string]any{
 					"data": map[string]any{
-						"HTTP_PORT":                   "8085",
 						"PG_URI":                      "postgresql://user:pass@10.0.0.1:5432/[PG_DB]?sslmode=disable",
 						"POSTGRES_DATABASE_NAME":      "superapp_cards_db",
 						"MONGODB_URL":                 "mongodb://mongo-cards:27017",
@@ -361,12 +338,7 @@ func TestSuperapCardsMSCompatibility(t *testing.T) {
 		t.Fatalf("Load cards-ms Vault config failed: %v", err)
 	}
 
-	// 1. HTTP Port
-	if cfg.HTTP.Port != 8085 {
-		t.Errorf("expected HTTP Port 8085, got %d", cfg.HTTP.Port)
-	}
-
-	// 2. Postgres URI and template replacement
+	// 1. Postgres URI and template replacement
 	if cfg.Postgres.URI != "postgresql://user:pass@10.0.0.1:5432/[PG_DB]?sslmode=disable" {
 		t.Errorf("expected Postgres URI, got %s", cfg.Postgres.URI)
 	}
@@ -395,7 +367,6 @@ func TestSharedProductionSecretWithoutServiceName(t *testing.T) {
 				"data": map[string]any{
 					"data": map[string]any{
 						// Note: NO SERVICE_NAME or serviceName present!
-						"HTTP_PORT":              "8080",
 						"NODE_ENV":               "production",
 						"MONGODB_URL":            "mongodb://shared-mongo.internal:27017",
 						"MONGODB_DBNAME":         "shared_db",
@@ -443,7 +414,6 @@ func TestZeroToleranceForHardcodedFallbacks(t *testing.T) {
 		json.NewEncoder(w).Encode(map[string]any{
 			"data": map[string]any{
 				"data": map[string]any{
-					"HTTP_PORT":  "8080",
 					"NODE_ENV":   "production",
 					"_JWTSECRET": "valid-jwt-secret-1234567890123456",
 					// Note: MONGODB_URL and MONGODB_DBNAME are missing!
@@ -480,7 +450,6 @@ func TestMapstructureDecode(t *testing.T) {
 		"_JWTSECRET":                  "secret-jwt-123456",
 		"PWDSecretKey":                "pwd-secret-key-32bytes1234567890",
 		"PWDiv":                       "pwd-iv-12bytes",
-		"HTTP_PORT":                   8080,
 		"NODE_ENV":                    "production",
 	}
 
@@ -524,8 +493,5 @@ func TestMapstructureDecode(t *testing.T) {
 	}
 	if cfg.Crypto.PWDiv != "pwd-iv-12bytes" {
 		t.Errorf("expected Crypto.PWDiv, got %s", cfg.Crypto.PWDiv)
-	}
-	if cfg.HTTP.Port != 8080 {
-		t.Errorf("expected HTTP.Port 8080, got %d", cfg.HTTP.Port)
 	}
 }
