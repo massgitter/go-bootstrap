@@ -130,6 +130,7 @@ func (b BasicAuthConfig) LogValue() slog.Value {
 
 type HTTPConfig struct {
 	BasePath            string        `mapstructure:"basePath"`
+	ServicePath         string        `mapstructure:"servicePath"`
 	ReadTimeout         time.Duration `mapstructure:"readTimeout"`
 	WriteTimeout        time.Duration `mapstructure:"writeTimeout"`
 	IdleTimeout         time.Duration `mapstructure:"idleTimeout"`
@@ -139,10 +140,12 @@ type HTTPConfig struct {
 	RateLimitPerMinute  int           `mapstructure:"rateLimitPerMinute"`
 }
 
-// NormalizedBasePath returns the URL path component of BasePath, trimmed of trailing slashes,
-// ensuring a leading slash (e.g. "/v2.0/chatbirrapi/mastercard").
-// It gracefully handles full URLs like "http://localhost:4111/v2.0/chatbirrapi/mastercard"
-// or relative paths like "/v2.0/chatbirrapi/mastercard" or "v2.0/chatbirrapi/mastercard".
+// NormalizedBasePath returns the shared gateway URL path component of BasePath,
+// trimmed of trailing slashes, ensuring a leading slash (e.g. "/v2.0/chatbirrapi").
+// BasePath represents the shared gateway prefix common to all services and must NOT
+// contain service-specific sub-paths.
+// It gracefully handles full URLs like "http://localhost:8080/v2.0/chatbirrapi"
+// or relative paths like "/v2.0/chatbirrapi" or "v2.0/chatbirrapi".
 // If BasePath is empty, it returns "".
 func (c HTTPConfig) NormalizedBasePath() string {
 	raw := strings.TrimSpace(c.BasePath)
@@ -165,6 +168,39 @@ func (c HTTPConfig) NormalizedBasePath() string {
 	return strings.TrimRight(raw, "/")
 }
 
+// NormalizedServicePath returns the service-specific sub-path (e.g. "kiosk", "mastercard", "alias-profile"),
+// trimmed of leading and trailing slashes.
+func (c HTTPConfig) NormalizedServicePath(override ...string) string {
+	raw := c.ServicePath
+	if len(override) > 0 && strings.TrimSpace(override[0]) != "" {
+		raw = override[0]
+	}
+	raw = strings.TrimSpace(raw)
+	return strings.Trim(raw, "/")
+}
+
+// RoutePrefix concatenates the shared BasePath (e.g. "/v2.0/chatbirrapi")
+// with the service-specific path (e.g. "kiosk"), yielding e.g. "/v2.0/chatbirrapi/kiosk".
+// BasePath contains only the shared prefix, and the service-specific path is concatenated here.
+func (c HTTPConfig) RoutePrefix(serviceOverride ...string) string {
+	base := c.NormalizedBasePath()
+	svc := c.NormalizedServicePath(serviceOverride...)
+
+	if base == "" && svc == "" {
+		return ""
+	}
+	if base == "" {
+		return "/" + svc
+	}
+	if svc == "" {
+		return base
+	}
+	if strings.HasSuffix(base, "/"+svc) {
+		return base
+	}
+	return base + "/" + svc
+}
+
 // Address builds the HTTP server listen address from the provided port,
 // falling back to the PORT environment variable or ":8080".
 func (c HTTPConfig) Address(port ...int) string {
@@ -183,6 +219,8 @@ func (c HTTPConfig) Address(port ...int) string {
 func (h HTTPConfig) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.String("basePath", h.BasePath),
+		slog.String("servicePath", h.ServicePath),
+		slog.String("routePrefix", h.RoutePrefix()),
 		slog.Duration("readTimeout", h.ReadTimeout),
 		slog.Duration("writeTimeout", h.WriteTimeout),
 		slog.Duration("idleTimeout", h.IdleTimeout),
@@ -608,6 +646,10 @@ func applyDefaults(c *Config) {
 
 	// HTTP Defaults
 	c.HTTP.BasePath = strings.TrimSpace(c.HTTP.BasePath)
+	if c.HTTP.BasePath == "" {
+		c.HTTP.BasePath = "/v2.0/chatbirrapi"
+	}
+	c.HTTP.ServicePath = strings.TrimSpace(c.HTTP.ServicePath)
 	if c.HTTP.ReadTimeout == 0 {
 		c.HTTP.ReadTimeout = 10 * time.Second
 	}
@@ -928,6 +970,8 @@ func routeFlatKey(m map[string]any, k string, v any) {
 	// HTTP
 	case "HTTP_BASE_PATH", "HTTP_BASEPATH", "BASE_PATH", "BASEPATH":
 		setPath(m, []string{"http", "basePath"}, v)
+	case "HTTP_SERVICE_PATH", "HTTP_SERVICEPATH", "SERVICE_PATH", "SERVICEPATH":
+		setPath(m, []string{"http", "servicePath"}, v)
 	case "HTTP_READ_TIMEOUT", "HTTP_READTIMEOUT":
 		setPath(m, []string{"http", "readTimeout"}, v)
 	case "HTTP_WRITE_TIMEOUT", "HTTP_WRITETIMEOUT":

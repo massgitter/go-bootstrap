@@ -229,11 +229,12 @@ This architectural rule ensures:
 
 ### D. Shared BasePath and Gateway Routing
 
-Each service across Dashen Super-App communicates through an API gateway prefix or reverse proxy path. The shared platform `HTTPConfig` includes `BasePath`:
+Each service across Dashen Super-App communicates through an API gateway prefix or reverse proxy path. The routing design strictly separates the **shared API gateway prefix** from the **service-specific sub-path**:
 
 ```go
 type HTTPConfig struct {
-	BasePath            string        `mapstructure:"basePath"`
+	BasePath            string        `mapstructure:"basePath"`    // Shared API gateway prefix (e.g. "/v2.0/chatbirrapi")
+	ServicePath         string        `mapstructure:"servicePath"` // Microservice sub-path (e.g. "kiosk", "mastercard")
 	ReadTimeout         time.Duration `mapstructure:"readTimeout"`
 	WriteTimeout        time.Duration `mapstructure:"writeTimeout"`
 	IdleTimeout         time.Duration `mapstructure:"idleTimeout"`
@@ -243,23 +244,28 @@ type HTTPConfig struct {
 }
 ```
 
-#### Configuration Options
-Services can provide `BasePath` either as a full URL or a relative path prefix via environment variables or Vault:
-- `HTTP_BASE_PATH=http://localhost:4111/v2.0/chatbirrapi/mastercard` (for `superapp-card`)
-- `HTTP_BASE_PATH=http://localhost:4112/v2.0/chatbirrapi/alias-profile` (for `cas`)
-- `HTTP_BASE_PATH=http://localhost:4114/v2.0/chatbirrapi/card-less` (for `card-less`)
-- Or clean paths: `HTTP_BASE_PATH=/v2.0/chatbirrapi/kiosk`
+#### Shared Gateway BasePath vs. Service-Specific Path
+- **`BasePath` (Shared Gateway Prefix)**: Standardized platform configuration shared across all microservices (default: `/v2.0/chatbirrapi`). It **must NOT** include specific service paths.
+- **`ServicePath` (Service Sub-Path)**: Unique to each microservice domain (e.g., `"kiosk"` for `superapp-kiosk-aop`, `"mastercard"` for `superapp-card`, `"alias-profile"` for `cas`, `"card-less"` for `cardless-withdrawal`).
 
-The helper method `NormalizedBasePath()` automatically parses full URLs, extracts the URL path component, trims trailing slashes, and guarantees a leading slash (e.g. `/v2.0/chatbirrapi/mastercard`).
+#### Safe Concatenation via `RoutePrefix()`
+The helper method `cfg.HTTP.RoutePrefix(serviceOverride ...string)` safely concatenates `NormalizedBasePath()` and `NormalizedServicePath()`, handling full URLs, leading/trailing slashes, and deduplication:
+```go
+// Example:
+// BasePath:    "http://localhost:8080/v2.0/chatbirrapi" -> NormalizedBasePath(): "/v2.0/chatbirrapi"
+// ServicePath: "kiosk"                                  -> NormalizedServicePath(): "kiosk"
+// RoutePrefix: "/v2.0/chatbirrapi/kiosk"
+```
 
-#### Route Mounting Under BasePath
-All HTTP routes (`/live`, `/ready`, `/crypto/...`, and module endpoints) are mounted under the configured `BasePath`:
-- When `BasePath` is configured (e.g. `/v2.0/chatbirrapi/kiosk`):
-  - `GET {{basePath}}/live`
-  - `GET {{basePath}}/ready`
-  - `POST {{basePath}}/api/v1/crypto/...`
-  - `{{basePath}}/<module-routes>`
-- When `BasePath` is empty (`""`), routes fallback to root `/` for local standalone development.
+#### Route Mounting Under RoutePrefix
+All HTTP routes (`/live`, `/ready`, `/api/v1/crypto/...`, and module endpoints) are mounted under the concatenated `RoutePrefix`:
+- When configured:
+  - `GET /v2.0/chatbirrapi/<service>/live`
+  - `GET /v2.0/chatbirrapi/<service>/ready`
+  - `POST /v2.0/chatbirrapi/<service>/api/v1/crypto/encrypt-basic-auth`
+  - `/v2.0/chatbirrapi/<service>/<module-routes>`
+- When both `BasePath` and `ServicePath` are empty (`""`), routes fallback to root `/` for isolated unit tests.
+
 
 
 

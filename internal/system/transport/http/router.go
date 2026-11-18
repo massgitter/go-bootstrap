@@ -25,6 +25,7 @@ type Dependencies struct {
 	Health         *health.Service
 	Registrars     []Registrar
 	RateLimitStore appmiddleware.RateLimitStore
+	ServicePath    string
 }
 
 func NewRouter(deps Dependencies) http.Handler {
@@ -68,10 +69,11 @@ func NewRouter(deps Dependencies) http.Handler {
 		}
 	}
 
-	// All HTTP routes must be mounted under BasePath if configured.
-	basePath := deps.Config.HTTP.NormalizedBasePath()
-	if basePath != "" {
-		router.Route(basePath, registerRoutes)
+	// RoutePrefix combines the shared BasePath (e.g. "/v2.0/chatbirrapi")
+	// with the service-specific path (e.g. "kiosk"), producing e.g. "/v2.0/chatbirrapi/kiosk".
+	routePrefix := deps.Config.HTTP.RoutePrefix(deps.ServicePath)
+	if routePrefix != "" {
+		router.Route(routePrefix, registerRoutes)
 	} else {
 		registerRoutes(router)
 	}

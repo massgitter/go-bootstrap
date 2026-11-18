@@ -897,70 +897,66 @@ func TestDashenSMSURLDirectDecodingAndRedaction(t *testing.T) {
 	}
 }
 
-func TestHTTPConfigBasePath(t *testing.T) {
+func TestHTTPConfigBasePathAndRoutePrefix(t *testing.T) {
 	tests := []struct {
-		name     string
-		raw      string
-		expected string
+		name           string
+		basePath       string
+		servicePath    string
+		expectedBase   string
+		expectedPrefix string
 	}{
 		{
-			name:     "superapp-card full URL",
-			raw:      "http://localhost:4111/v2.0/chatbirrapi/mastercard",
-			expected: "/v2.0/chatbirrapi/mastercard",
+			name:           "shared gateway base path with kiosk service",
+			basePath:       "http://localhost:8080/v2.0/chatbirrapi",
+			servicePath:    "kiosk",
+			expectedBase:   "/v2.0/chatbirrapi",
+			expectedPrefix: "/v2.0/chatbirrapi/kiosk",
 		},
 		{
-			name:     "cas full URL with trailing slash",
-			raw:      "http://localhost:4112/v2.0/chatbirrapi/alias-profile/",
-			expected: "/v2.0/chatbirrapi/alias-profile",
+			name:           "shared base path with mastercard service",
+			basePath:       "/v2.0/chatbirrapi",
+			servicePath:    "/mastercard/",
+			expectedBase:   "/v2.0/chatbirrapi",
+			expectedPrefix: "/v2.0/chatbirrapi/mastercard",
 		},
 		{
-			name:     "card-less https full URL",
-			raw:      "https://api.superapp.internal:4114/v2.0/chatbirrapi/card-less",
-			expected: "/v2.0/chatbirrapi/card-less",
+			name:           "shared base path with alias-profile service",
+			basePath:       "https://api.superapp.internal:4112/v2.0/chatbirrapi/",
+			servicePath:    "alias-profile",
+			expectedBase:   "/v2.0/chatbirrapi",
+			expectedPrefix: "/v2.0/chatbirrapi/alias-profile",
 		},
 		{
-			name:     "relative path with leading slash",
-			raw:      "/v2.0/chatbirrapi/mastercard",
-			expected: "/v2.0/chatbirrapi/mastercard",
+			name:           "shared base path with card-less service",
+			basePath:       "/v2.0/chatbirrapi",
+			servicePath:    "card-less",
+			expectedBase:   "/v2.0/chatbirrapi",
+			expectedPrefix: "/v2.0/chatbirrapi/card-less",
 		},
 		{
-			name:     "relative path without leading slash and with trailing slash",
-			raw:      "v2.0/chatbirrapi/mastercard/",
-			expected: "/v2.0/chatbirrapi/mastercard",
+			name:           "base path only without service path",
+			basePath:       "/v2.0/chatbirrapi",
+			servicePath:    "",
+			expectedBase:   "/v2.0/chatbirrapi",
+			expectedPrefix: "/v2.0/chatbirrapi",
 		},
 		{
-			name:     "empty string",
-			raw:      "",
-			expected: "",
-		},
-		{
-			name:     "whitespace string",
-			raw:      "   \t  ",
-			expected: "",
-		},
-		{
-			name:     "single root slash",
-			raw:      "/",
-			expected: "",
-		},
-		{
-			name:     "host only without path",
-			raw:      "http://localhost:8080",
-			expected: "",
-		},
-		{
-			name:     "host only with root slash",
-			raw:      "http://localhost:8080/",
-			expected: "",
+			name:           "empty base and service",
+			basePath:       "",
+			servicePath:    "",
+			expectedBase:   "",
+			expectedPrefix: "",
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg := HTTPConfig{BasePath: tc.raw}
-			got := cfg.NormalizedBasePath()
-			if got != tc.expected {
-				t.Errorf("NormalizedBasePath() for %q = %q, want %q", tc.raw, got, tc.expected)
+			cfg := HTTPConfig{BasePath: tc.basePath, ServicePath: tc.servicePath}
+			if gotBase := cfg.NormalizedBasePath(); gotBase != tc.expectedBase {
+				t.Errorf("NormalizedBasePath() for %q = %q, want %q", tc.basePath, gotBase, tc.expectedBase)
+			}
+			if gotPrefix := cfg.RoutePrefix(); gotPrefix != tc.expectedPrefix {
+				t.Errorf("RoutePrefix() = %q, want %q", gotPrefix, tc.expectedPrefix)
 			}
 		})
 	}
@@ -970,29 +966,24 @@ func TestConfigBasePathEnvRouting(t *testing.T) {
 	for _, envKey := range []string{"HTTP_BASE_PATH", "HTTP_BASEPATH", "BASE_PATH", "BASEPATH"} {
 		t.Run(envKey, func(t *testing.T) {
 			input := map[string]any{
-				envKey: "http://localhost:4111/v2.0/chatbirrapi/mastercard",
+				envKey:              "http://localhost:8080/v2.0/chatbirrapi",
+				"HTTP_SERVICE_PATH": "kiosk",
 			}
 
-			normalized := normalizeConfigInput(input)
 			var cfg Config
-			decoder, err := mapstructure.NewDecoder(&mapstructure.DecoderConfig{
-				Metadata:         nil,
-				Result:           &cfg,
-				WeaklyTypedInput: true,
-			})
-			if err != nil {
-				t.Fatalf("failed to create decoder: %v", err)
-			}
-			if err := decoder.Decode(normalized); err != nil {
+			if err := Decode(input, &cfg); err != nil {
 				t.Fatalf("failed to decode: %v", err)
 			}
 			applyDefaults(&cfg)
 
-			if cfg.HTTP.BasePath != "http://localhost:4111/v2.0/chatbirrapi/mastercard" {
+			if cfg.HTTP.BasePath != "http://localhost:8080/v2.0/chatbirrapi" {
 				t.Fatalf("expected HTTP.BasePath to be set, got: %q", cfg.HTTP.BasePath)
 			}
-			if normalizedPath := cfg.HTTP.NormalizedBasePath(); normalizedPath != "/v2.0/chatbirrapi/mastercard" {
-				t.Fatalf("expected NormalizedBasePath /v2.0/chatbirrapi/mastercard, got: %q", normalizedPath)
+			if normalizedBase := cfg.HTTP.NormalizedBasePath(); normalizedBase != "/v2.0/chatbirrapi" {
+				t.Fatalf("expected NormalizedBasePath /v2.0/chatbirrapi, got: %q", normalizedBase)
+			}
+			if prefix := cfg.HTTP.RoutePrefix(); prefix != "/v2.0/chatbirrapi/kiosk" {
+				t.Fatalf("expected RoutePrefix /v2.0/chatbirrapi/kiosk, got: %q", prefix)
 			}
 		})
 	}

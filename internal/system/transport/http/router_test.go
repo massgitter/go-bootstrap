@@ -26,7 +26,8 @@ func (d dummyRegistrar) RegisterRoutes(router chi.Router) {
 func TestNewRouter_WithBasePath(t *testing.T) {
 	cfg := config.Config{
 		HTTP: config.HTTPConfig{
-			BasePath: "http://localhost:4111/v2.0/chatbirrapi/mastercard",
+			BasePath:    "http://localhost:4111/v2.0/chatbirrapi",
+			ServicePath: "mastercard",
 		},
 		Crypto: config.CryptoConfig{
 			PWDSecretKey: "01234567890123456789012345678901",
@@ -124,3 +125,38 @@ func TestNewRouter_WithoutBasePath(t *testing.T) {
 		t.Fatalf("expected 404, got %d", rec404.Code)
 	}
 }
+
+func TestNewRouter_WithDependencyServicePath(t *testing.T) {
+	cfg := config.Config{
+		HTTP: config.HTTPConfig{
+			BasePath: "/v2.0/chatbirrapi",
+		},
+	}
+	buildInfo := version.Info{
+		Version:     "1.0.0",
+		ServiceName: "superapp-kiosk-aop",
+	}
+	healthSvc := health.NewService("superapp-kiosk-aop", "development", buildInfo)
+
+	router := NewRouter(Dependencies{
+		Config:      cfg,
+		Health:      healthSvc,
+		Registrars:  []Registrar{dummyRegistrar{}},
+		ServicePath: "kiosk",
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/v2.0/chatbirrapi/kiosk/live", nil)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 at concatenated /v2.0/chatbirrapi/kiosk/live, got %d", rec.Code)
+	}
+
+	req404 := httptest.NewRequest(http.MethodGet, "/v2.0/chatbirrapi/live", nil)
+	rec404 := httptest.NewRecorder()
+	router.ServeHTTP(rec404, req404)
+	if rec404.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 at /v2.0/chatbirrapi/live without service path, got %d", rec404.Code)
+	}
+}
+
