@@ -787,11 +787,7 @@ func applyDefaults(c *Config) {
 	}
 }
 
-
-
 // ===== Vault Loader =====
-
-
 
 func readVaultSecretMap(address, path, token string) (map[string]any, error) {
 	if address == "" || path == "" {
@@ -951,8 +947,6 @@ func normalizeSectionKey(key string) string {
 	}
 }
 
-
-
 // ===== Utility .env parser =====
 
 func parseOptionalDotEnvFile(path string) (map[string]string, error) {
@@ -981,10 +975,6 @@ func parseOptionalDotEnvFile(path string) (map[string]string, error) {
 	}
 	return res, scanner.Err()
 }
-
-
-
-
 
 func splitComma(s string) []string {
 	if s == "" {

@@ -131,3 +131,114 @@ func TestTokenManager_CacheAndRefresh(t *testing.T) {
 		t.Fatalf("expected fetchCount to be 2, got %d", fetchCount)
 	}
 }
+
+func TestCircuitBreaker_StateTransitions(t *testing.T) {
+	cb := NewCircuitBreaker(CircuitBreakerConfig{
+		Enabled:          true,
+		FailureThreshold: 2,
+		ResetTimeout:     50 * time.Millisecond,
+		HalfOpenMaxCalls: 1,
+	})
+
+	if cb.State() != StateClosed {
+		t.Fatalf("expected StateClosed, got %s", cb.State())
+	}
+	if err := cb.Allow(); err != nil {
+		t.Fatalf("expected Allow() in closed state, got: %v", err)
+	}
+
+	// First failure: remains closed
+	cb.RecordFailure()
+	if cb.State() != StateClosed {
+		t.Fatalf("expected StateClosed after 1 failure, got %s", cb.State())
+	}
+
+	// Second failure: trips to Open
+	cb.RecordFailure()
+	if cb.State() != StateOpen {
+		t.Fatalf("expected StateOpen after 2 failures, got %s", cb.State())
+	}
+
+	// While open: calls are blocked
+	if err := cb.Allow(); err != ErrCircuitOpen {
+		t.Fatalf("expected ErrCircuitOpen, got: %v", err)
+	}
+
+	// Wait for reset timeout
+	time.Sleep(60 * time.Millisecond)
+
+	// Now should transition to HalfOpen
+	if err := cb.Allow(); err != nil {
+		t.Fatalf("expected Allow() in half-open probe, got: %v", err)
+	}
+	if cb.State() != StateHalfOpen {
+		t.Fatalf("expected StateHalfOpen, got %s", cb.State())
+	}
+
+	// Successful probe closes the circuit
+	cb.RecordSuccess()
+	if cb.State() != StateClosed {
+		t.Fatalf("expected StateClosed after probe success, got %s", cb.State())
+	}
+}
+
+func TestClient_CircuitBreakerTripping(t *testing.T) {
+	var shouldFail atomic.Bool
+	shouldFail.Store(true)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if shouldFail.Load() {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"status":"recovered"}`))
+	}))
+	defer server.Close()
+
+	c := New(Config{
+		BaseURL: server.URL,
+		Timeout: 2 * time.Second,
+		CircuitBreaker: CircuitBreakerConfig{
+			Enabled:          true,
+			FailureThreshold: 2,
+			ResetTimeout:     50 * time.Millisecond,
+			HalfOpenMaxCalls: 1,
+		},
+	})
+
+	ctx := context.Background()
+
+	// 2 consecutive 500s trip the breaker
+	for i := 0; i < 2; i++ {
+		req, _ := http.NewRequest(http.MethodGet, server.URL+"/test", nil)
+		resp, err := c.Do(ctx, req)
+		if err != nil {
+			t.Fatalf("unexpected transport error: %v", err)
+		}
+		_ = resp.Body.Close()
+	}
+
+	// 3rd call must fast-fail via ErrCircuitOpen without hitting server
+	req, _ := http.NewRequest(http.MethodGet, server.URL+"/test", nil)
+	_, err := c.Do(ctx, req)
+	if err != ErrCircuitOpen {
+		t.Fatalf("expected ErrCircuitOpen, got: %v", err)
+	}
+
+	// Wait for reset timeout, make server succeed
+	time.Sleep(60 * time.Millisecond)
+	shouldFail.Store(false)
+
+	// Probe succeeds
+	req, _ = http.NewRequest(http.MethodGet, server.URL+"/test", nil)
+	resp, err := c.Do(ctx, req)
+	if err != nil {
+		t.Fatalf("expected probe call to succeed, got: %v", err)
+	}
+	_ = resp.Body.Close()
+
+	if c.CircuitBreaker().State() != StateClosed {
+		t.Fatalf("expected circuit breaker to recover to Closed, got %s", c.CircuitBreaker().State())
+	}
+}

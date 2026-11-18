@@ -838,8 +838,3 @@ func TestCamelCaseMapstructure(t *testing.T) {
 		t.Errorf("expected Cache.Memory.DefaultTTL 10m, got %v", cfg.Cache.Memory.DefaultTTL)
 	}
 }
-
-
-
-
-

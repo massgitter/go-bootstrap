@@ -10,6 +10,7 @@ import (
 
 	"go-bootstrap/internal/modules/item/application"
 	"go-bootstrap/internal/modules/item/domain"
+	"go-bootstrap/internal/system/platform/persistence/postgres"
 )
 
 // ItemRecord is the PostgreSQL table schema managed by GORM.
@@ -41,9 +42,14 @@ func NewItemRepository(db *gorm.DB) *ItemRepository {
 	return &ItemRepository{db: db}
 }
 
+// getDB returns the active transaction from context if in a UnitOfWork, or the root db pool.
+func (r *ItemRepository) getDB(ctx context.Context) *gorm.DB {
+	return postgres.ExtractDB(ctx, r.db)
+}
+
 // AutoMigrate applies schema migrations for this repository.
 func (r *ItemRepository) AutoMigrate(ctx context.Context) error {
-	return r.db.WithContext(ctx).AutoMigrate(&ItemRecord{})
+	return r.getDB(ctx).AutoMigrate(&ItemRecord{})
 }
 
 func (r *ItemRepository) Create(ctx context.Context, item domain.Item) (domain.Item, error) {
@@ -53,7 +59,7 @@ func (r *ItemRepository) Create(ctx context.Context, item domain.Item) (domain.I
 	}
 	record.UpdatedAt = record.CreatedAt
 
-	if err := r.db.WithContext(ctx).Create(&record).Error; err != nil {
+	if err := r.getDB(ctx).Create(&record).Error; err != nil {
 		return domain.Item{}, fmt.Errorf("create item record: %w", err)
 	}
 
@@ -62,7 +68,7 @@ func (r *ItemRepository) Create(ctx context.Context, item domain.Item) (domain.I
 
 func (r *ItemRepository) FindByID(ctx context.Context, id string) (domain.Item, error) {
 	var record ItemRecord
-	err := r.db.WithContext(ctx).First(&record, "id = ?", id).Error
+	err := r.getDB(ctx).First(&record, "id = ?", id).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return domain.Item{}, nil
@@ -74,7 +80,7 @@ func (r *ItemRepository) FindByID(ctx context.Context, id string) (domain.Item, 
 
 func (r *ItemRepository) FindPage(ctx context.Context, offset, limit int) ([]domain.Item, error) {
 	var records []ItemRecord
-	query := r.db.WithContext(ctx).Order("created_at DESC")
+	query := r.getDB(ctx).Order("created_at DESC")
 	if offset > 0 {
 		query = query.Offset(offset)
 	}
@@ -95,7 +101,7 @@ func (r *ItemRepository) FindPage(ctx context.Context, offset, limit int) ([]dom
 
 func (r *ItemRepository) Count(ctx context.Context) (int64, error) {
 	var total int64
-	if err := r.db.WithContext(ctx).Model(&ItemRecord{}).Count(&total).Error; err != nil {
+	if err := r.getDB(ctx).Model(&ItemRecord{}).Count(&total).Error; err != nil {
 		return 0, fmt.Errorf("count item records: %w", err)
 	}
 	return total, nil
@@ -106,7 +112,7 @@ func (r *ItemRepository) UpdateWithVersion(ctx context.Context, item domain.Item
 	record.Version = expectedVersion + 1
 	record.UpdatedAt = time.Now().UTC()
 
-	result := r.db.WithContext(ctx).
+	result := r.getDB(ctx).
 		Model(&ItemRecord{}).
 		Where("id = ? AND version = ?", item.ID, expectedVersion).
 		Updates(map[string]any{
@@ -131,7 +137,7 @@ func (r *ItemRepository) UpdateWithVersion(ctx context.Context, item domain.Item
 }
 
 func (r *ItemRepository) Delete(ctx context.Context, id string) error {
-	if err := r.db.WithContext(ctx).Delete(&ItemRecord{}, "id = ?", id).Error; err != nil {
+	if err := r.getDB(ctx).Delete(&ItemRecord{}, "id = ?", id).Error; err != nil {
 		return fmt.Errorf("delete item record: %w", err)
 	}
 	return nil

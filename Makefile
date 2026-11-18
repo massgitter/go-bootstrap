@@ -5,7 +5,15 @@ VAULT_TOKEN ?= bootstrap-dev-root-token
 VAULT_PATH_BOOTSTRAP ?= secret/data/go-bootstrap-dev
 VAULT_MOUNT := $(firstword $(subst /, ,$(VAULT_PATH_BOOTSTRAP)))
 
-.PHONY: run build test fmt vet docker-up docker-down vault-seed
+.PHONY: run build test fmt vet docker-up docker-down vault-seed new-service
+
+new-service:
+	@if [ -z "$(NAME)" ] || [ -z "$(SERVICE_PATH)" ] || [ -z "$(PORT)" ]; then \
+		echo "Usage: make new-service NAME=<name> SERVICE_PATH=<path> PORT=<port>"; \
+		echo "Example: make new-service NAME=superap-mdes-ms SERVICE_PATH=mdes PORT=8082"; \
+		exit 1; \
+	fi
+	@./scripts/new-service.sh "$(NAME)" "$(SERVICE_PATH)" "$(PORT)"
 
 run:
 	$(GO) run ./cmd

@@ -112,9 +112,13 @@ graph LR
 
 ## 5. Banking Platform Capabilities
 
-### A. Dual Persistence (PostgreSQL + GORM & MongoDB)
+### A. Dual Persistence & ACID Transactions (PostgreSQL + GORM & MongoDB)
 * **PostgreSQL via GORM** (`platform/persistence/postgres/`):
   Used for transactional financial entities (vouchers, cards, contracts, accounts, aliases). Includes connection pool configuration (`MaxOpenConns`, `MaxIdleConns`, `ConnMaxLifetime`) and `/ready` health check integration.
+* **Unit-of-Work (UoW) Transaction Manager** (`platform/persistence/postgres/uow.go`):
+  Guarantees ACID transactions across multiple repositories in application use-cases via `uow.Execute(ctx, fn)`. Transparently propagates the active transaction through `ctx` via `postgres.ExtractDB(ctx, fallbackDB)` without coupling use-cases to GORM.
+* **Versioned SQL Migrations** (`platform/persistence/postgres/migrator.go`):
+  Atomic, per-migration transactional runner for production DDL (supporting `*.up.sql` and `*.down.sql` from embedded filesystems) with migration status tracking in `schema_migrations`.
 * **MongoDB** (`platform/persistence/mongodb/`):
   Used for audit logs, user profiles, and event payloads.
 
@@ -125,20 +129,30 @@ graph LR
   End-to-end payload encryption with IV and SHA-256 checksum verification.
 * **PIN / Password Cipher** (`platform/crypto/pin_cipher.go`):
   AES-GCM encryption for cardholder PINs and sensitive authentication credentials.
+* **PCI-DSS Data Masking** (`platform/crypto/masking.go`):
+  Standard 6+4 PAN masking (`MaskPAN`), CVV/PIN masking, account number masking, and structured JSON sanitization (`MaskJSONSensitiveFields`) to prevent credential leaks in logs and test payloads.
 * **Payload Decryption Middleware** (`httpx/middleware/payload_crypto.go`):
   Transparently decrypts encrypted mobile requests, attaches the client public key to the request context, and restores plaintext JSON into `r.Body`. In development mode (`NODE_ENV=development`), automatically allows plaintext requests.
 
 ### C. Outbound Core Banking HTTP Client
 * **Resilient Client** (`platform/client/client.go`):
-  Connection pooling (`MaxIdleConns: 100`, `IdleConnTimeout: 90s`), correlation ID propagation (`X-Request-ID`, `X-Correlation-ID`), and exponential backoff retry with jitter on upstream 5xx errors.
+  Connection pooling (`MaxIdleConns: 100`, `IdleConnTimeout: 90s`), correlation ID propagation (`X-Request-ID`, `X-Correlation-ID`), exponential backoff retry with jitter on upstream 5xx errors, and proxy routing.
+* **Mutual TLS (mTLS) & Enterprise Root CAs**:
+  Configurable client certificates and private keys (`ClientCertPEM`/`ClientKeyPEM`) and custom truststores (`RootCAPEM`) for bank intranets and payment schemes.
+* **Upstream Circuit Breaker**:
+  Configurable fast-failure breaker (`Closed`, `Open`, `HalfOpen`) preventing cascading failures and connection exhaustion during CBS or vendor outages.
 * **OAuth2 Token Manager** (`platform/client/token.go`):
   Thread-safe token cache preventing token thrashing across concurrent requests and microservice instances.
 
-### D. Request Validation (`httpx.DecodeAndValidate`)
+### D. Financial Idempotency Middleware (`httpx/middleware/idempotency.go`)
+* Guarantees exactly-once processing for financial mutating requests (card ordering, PIN change, debits).
+* Intercepts `Idempotency-Key` headers, manages distributed locking in Redis (`SET NX EX`), caches completed responses, and replays them with `X-Cache: IDEMPOTENT-REPLAY`.
+
+### E. Request Validation (`httpx.DecodeAndValidate`)
 * Uses `github.com/go-playground/validator/v10` (`platform/httpx/request.go`).
 * Validates struct tags (`validate:"required,numeric,len=10"`) and maps validation errors into structured `apperrors.Error` mapped to HTTP 400/422.
 
-### E. Background Scheduler (`system/scheduler/`)
+### F. Background Scheduler (`system/scheduler/`)
 * **Cron Scheduling** (`system/scheduler/scheduler.go`):
   Uses `robfig/cron/v3` integrated with the application graceful shutdown lifecycle.
 * **Distributed Locking**:

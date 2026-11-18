@@ -159,4 +159,3 @@ func TestNewRouter_WithDependencyServicePath(t *testing.T) {
 		t.Fatalf("expected 404 at /v2.0/chatbirrapi/live without service path, got %d", rec404.Code)
 	}
 }
-
