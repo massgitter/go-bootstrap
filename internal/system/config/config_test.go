@@ -864,9 +864,6 @@ func TestPushTokenConfig(t *testing.T) {
 		if cfg.PushToken.PushTokenType != "service_account" {
 			t.Errorf("expected PushToken.PushTokenType service_account, got %q", cfg.PushToken.PushTokenType)
 		}
-		if cfg.PushTokenType != "service_account" {
-			t.Errorf("expected squashed PushTokenType service_account, got %q", cfg.PushTokenType)
-		}
 		if cfg.PushToken.PushTokenProjectId != "superapp-dashen-prod" {
 			t.Errorf("expected PushTokenProjectId superapp-dashen-prod, got %q", cfg.PushToken.PushTokenProjectId)
 		}
@@ -904,9 +901,6 @@ func TestPushTokenConfig(t *testing.T) {
 		if redacted.PushToken.PushTokenPrivateKey != "[REDACTED]" {
 			t.Errorf("expected PushTokenPrivateKey to be redacted, got %q", redacted.PushToken.PushTokenPrivateKey)
 		}
-		if redacted.PushTokenPrivateKey != "[REDACTED]" {
-			t.Errorf("expected squashed PushTokenPrivateKey to be redacted, got %q", redacted.PushTokenPrivateKey)
-		}
 		if redacted.PushToken.PushTokenClientEmail != "fcm-sender@superapp-dashen-prod.iam.gserviceaccount.com" {
 			t.Errorf("expected PushTokenClientEmail to survive redaction, got %q", redacted.PushToken.PushTokenClientEmail)
 		}
@@ -931,11 +925,8 @@ func TestPushTokenConfig(t *testing.T) {
 		if cfg.PushToken.PushTokenProjectId != "project-123" {
 			t.Errorf("expected PushTokenProjectId project-123, got %q", cfg.PushToken.PushTokenProjectId)
 		}
-		if cfg.PushTokenProjectId != "project-123" {
-			t.Errorf("expected squashed PushTokenProjectId project-123, got %q", cfg.PushTokenProjectId)
-		}
-		if cfg.PushTokenPrivateKey != "secret-key" {
-			t.Errorf("expected squashed PushTokenPrivateKey secret-key, got %q", cfg.PushTokenPrivateKey)
+		if cfg.PushToken.PushTokenPrivateKey != "secret-key" {
+			t.Errorf("expected PushTokenPrivateKey secret-key, got %q", cfg.PushToken.PushTokenPrivateKey)
 		}
 	})
 }
