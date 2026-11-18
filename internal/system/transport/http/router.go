@@ -30,9 +30,14 @@ type Dependencies struct {
 func NewRouter(deps Dependencies) http.Handler {
 	router := chi.NewRouter()
 
+	logger := deps.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+
 	router.Use(appmiddleware.RequestID)
-	router.Use(appmiddleware.Recovery(deps.Logger))
-	router.Use(appmiddleware.Logging(deps.Logger))
+	router.Use(appmiddleware.Recovery(logger))
+	router.Use(appmiddleware.Logging(logger))
 	router.Use(appmiddleware.SecurityHeaders)
 	router.Use(appmiddleware.CORS(deps.Config.HTTP.AllowedOrigins))
 	router.Use(appmiddleware.MaxBytesBody(deps.Config.HTTP.MaxRequestBodyBytes))
@@ -40,24 +45,42 @@ func NewRouter(deps Dependencies) http.Handler {
 		router.Use(appmiddleware.RateLimit(deps.Config.HTTP.RateLimitPerMinute, deps.RateLimitStore))
 	}
 
-	router.Get("/live", func(w http.ResponseWriter, r *http.Request) {
+	livenessHandler := func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, deps.Health.Liveness())
-	})
-	router.Get("/ready", func(w http.ResponseWriter, r *http.Request) {
+	}
+	readinessHandler := func(w http.ResponseWriter, r *http.Request) {
 		report := deps.Health.Readiness(r.Context())
 		status := http.StatusOK
 		if report.Status != "ready" {
 			status = http.StatusServiceUnavailable
 		}
 		writeJSON(w, status, report)
-	})
+	}
 
-	cryptoHandler := NewCryptoHandler(deps.Config, deps.Logger)
+	router.Get("/live", livenessHandler)
+	router.Get("/ready", readinessHandler)
+
+	cryptoHandler := NewCryptoHandler(deps.Config, logger)
 	cryptoHandler.RegisterRoutes(router)
 
 	for _, registrar := range deps.Registrars {
 		registrar.RegisterRoutes(router)
 	}
+
+	// If a BasePath is configured (e.g. /v2.0/chatbirrapi/mastercard), also mount
+	// all routes under that prefix for seamless gateway / proxy integration.
+	basePath := deps.Config.HTTP.NormalizedBasePath()
+	if basePath != "" {
+		router.Route(basePath, func(sub chi.Router) {
+			sub.Get("/live", livenessHandler)
+			sub.Get("/ready", readinessHandler)
+			cryptoHandler.RegisterRoutes(sub)
+			for _, registrar := range deps.Registrars {
+				registrar.RegisterRoutes(sub)
+			}
+		})
+	}
+
 	return router
 }
 

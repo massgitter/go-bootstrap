@@ -897,5 +897,107 @@ func TestDashenSMSURLDirectDecodingAndRedaction(t *testing.T) {
 	}
 }
 
+func TestHTTPConfigBasePath(t *testing.T) {
+	tests := []struct {
+		name     string
+		raw      string
+		expected string
+	}{
+		{
+			name:     "superapp-card full URL",
+			raw:      "http://localhost:4111/v2.0/chatbirrapi/mastercard",
+			expected: "/v2.0/chatbirrapi/mastercard",
+		},
+		{
+			name:     "cas full URL with trailing slash",
+			raw:      "http://localhost:4112/v2.0/chatbirrapi/alias-profile/",
+			expected: "/v2.0/chatbirrapi/alias-profile",
+		},
+		{
+			name:     "card-less https full URL",
+			raw:      "https://api.superapp.internal:4114/v2.0/chatbirrapi/card-less",
+			expected: "/v2.0/chatbirrapi/card-less",
+		},
+		{
+			name:     "relative path with leading slash",
+			raw:      "/v2.0/chatbirrapi/mastercard",
+			expected: "/v2.0/chatbirrapi/mastercard",
+		},
+		{
+			name:     "relative path without leading slash and with trailing slash",
+			raw:      "v2.0/chatbirrapi/mastercard/",
+			expected: "/v2.0/chatbirrapi/mastercard",
+		},
+		{
+			name:     "empty string",
+			raw:      "",
+			expected: "",
+		},
+		{
+			name:     "whitespace string",
+			raw:      "   \t  ",
+			expected: "",
+		},
+		{
+			name:     "single root slash",
+			raw:      "/",
+			expected: "",
+		},
+		{
+			name:     "host only without path",
+			raw:      "http://localhost:8080",
+			expected: "",
+		},
+		{
+			name:     "host only with root slash",
+			raw:      "http://localhost:8080/",
+			expected: "",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := HTTPConfig{BasePath: tc.raw}
+			got := cfg.NormalizedBasePath()
+			if got != tc.expected {
+				t.Errorf("NormalizedBasePath() for %q = %q, want %q", tc.raw, got, tc.expected)
+			}
+		})
+	}
+}
+
+func TestConfigBasePathEnvRouting(t *testing.T) {
+	for _, envKey := range []string{"HTTP_BASE_PATH", "HTTP_BASEPATH", "BASE_PATH", "BASEPATH"} {
+		t.Run(envKey, func(t *testing.T) {
+			input := map[string]any{
+				envKey: "http://localhost:4111/v2.0/chatbirrapi/mastercard",
+			}
+
+			normalized := normalizeConfigInput(input)
+			var cfg Config
+			decoder, err := mapstructure.NewDecoder(&mapstructure.DecoderConfig{
+				Metadata:         nil,
+				Result:           &cfg,
+				WeaklyTypedInput: true,
+			})
+			if err != nil {
+				t.Fatalf("failed to create decoder: %v", err)
+			}
+			if err := decoder.Decode(normalized); err != nil {
+				t.Fatalf("failed to decode: %v", err)
+			}
+			applyDefaults(&cfg)
+
+			if cfg.HTTP.BasePath != "http://localhost:4111/v2.0/chatbirrapi/mastercard" {
+				t.Fatalf("expected HTTP.BasePath to be set, got: %q", cfg.HTTP.BasePath)
+			}
+			if normalizedPath := cfg.HTTP.NormalizedBasePath(); normalizedPath != "/v2.0/chatbirrapi/mastercard" {
+				t.Fatalf("expected NormalizedBasePath /v2.0/chatbirrapi/mastercard, got: %q", normalizedPath)
+			}
+		})
+	}
+}
+
+
 
 

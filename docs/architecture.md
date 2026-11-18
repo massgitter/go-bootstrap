@@ -227,3 +227,34 @@ This architectural rule ensures:
 2. **Standardized Platform Evolution**: Security patches, database connection pooling updates, and observability enhancements in `internal/system` apply uniformly across all services without breaking service-specific contracts.
 3. **Fail-Fast Port Validation**: Services fail fast during startup if their specific port is missing or invalid.
 
+### D. Shared BasePath and Gateway Routing
+
+Each service across Dashen Super-App communicates through an API gateway prefix or reverse proxy path. The shared platform `HTTPConfig` includes `BasePath`:
+
+```go
+type HTTPConfig struct {
+	BasePath            string        `mapstructure:"basePath"`
+	ReadTimeout         time.Duration `mapstructure:"readTimeout"`
+	WriteTimeout        time.Duration `mapstructure:"writeTimeout"`
+	IdleTimeout         time.Duration `mapstructure:"idleTimeout"`
+	ReadHeaderTimeout   time.Duration `mapstructure:"readHeaderTimeout"`
+	MaxRequestBodyBytes int64         `mapstructure:"maxRequestBodyBytes"`
+	RateLimitPerMinute  int           `mapstructure:"rateLimitPerMinute"`
+}
+```
+
+#### Configuration Options
+Services can provide `BasePath` either as a full URL or a relative path prefix via environment variables or Vault:
+- `HTTP_BASE_PATH=http://localhost:4111/v2.0/chatbirrapi/mastercard` (for `superapp-card`)
+- `HTTP_BASE_PATH=http://localhost:4112/v2.0/chatbirrapi/alias-profile` (for `cas`)
+- `HTTP_BASE_PATH=http://localhost:4114/v2.0/chatbirrapi/card-less` (for `card-less`)
+- Or clean paths: `HTTP_BASE_PATH=/v2.0/chatbirrapi/kiosk`
+
+The helper method `NormalizedBasePath()` automatically parses full URLs, extracts the URL path component, trims trailing slashes, and guarantees a leading slash (e.g. `/v2.0/chatbirrapi/mastercard`).
+
+#### Dual Route Mounting
+To ensure compatibility with both internal Kubernetes liveness/readiness probes (which check `/live` and `/ready` directly) and external API gateway forwarding, the router mounts routes both at root and under the normalized `basePath`:
+- Direct / Internal: `GET /live`, `GET /ready`, `POST /api/v1/crypto/...`
+- Gateway Prefixed: `GET {{basePath}}/live`, `GET {{basePath}}/ready`, `POST {{basePath}}/api/v1/crypto/...`
+
+

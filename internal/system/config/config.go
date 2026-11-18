@@ -129,6 +129,7 @@ func (b BasicAuthConfig) LogValue() slog.Value {
 }
 
 type HTTPConfig struct {
+	BasePath            string        `mapstructure:"basePath"`
 	ReadTimeout         time.Duration `mapstructure:"readTimeout"`
 	WriteTimeout        time.Duration `mapstructure:"writeTimeout"`
 	IdleTimeout         time.Duration `mapstructure:"idleTimeout"`
@@ -136,6 +137,32 @@ type HTTPConfig struct {
 	AllowedOrigins      []string      `mapstructure:"allowedOrigins"`
 	MaxRequestBodyBytes int64         `mapstructure:"maxRequestBodyBytes"`
 	RateLimitPerMinute  int           `mapstructure:"rateLimitPerMinute"`
+}
+
+// NormalizedBasePath returns the URL path component of BasePath, trimmed of trailing slashes,
+// ensuring a leading slash (e.g. "/v2.0/chatbirrapi/mastercard").
+// It gracefully handles full URLs like "http://localhost:4111/v2.0/chatbirrapi/mastercard"
+// or relative paths like "/v2.0/chatbirrapi/mastercard" or "v2.0/chatbirrapi/mastercard".
+// If BasePath is empty, it returns "".
+func (c HTTPConfig) NormalizedBasePath() string {
+	raw := strings.TrimSpace(c.BasePath)
+	if raw == "" {
+		return ""
+	}
+	if idx := strings.Index(raw, "://"); idx != -1 {
+		if pathIdx := strings.Index(raw[idx+3:], "/"); pathIdx != -1 {
+			raw = raw[idx+3+pathIdx:]
+		} else {
+			raw = ""
+		}
+	}
+	if raw == "" || raw == "/" {
+		return ""
+	}
+	if !strings.HasPrefix(raw, "/") {
+		raw = "/" + raw
+	}
+	return strings.TrimRight(raw, "/")
 }
 
 // Address builds the HTTP server listen address from the provided port,
@@ -155,6 +182,7 @@ func (c HTTPConfig) Address(port ...int) string {
 
 func (h HTTPConfig) LogValue() slog.Value {
 	return slog.GroupValue(
+		slog.String("basePath", h.BasePath),
 		slog.Duration("readTimeout", h.ReadTimeout),
 		slog.Duration("writeTimeout", h.WriteTimeout),
 		slog.Duration("idleTimeout", h.IdleTimeout),
@@ -579,6 +607,7 @@ func applyDefaults(c *Config) {
 	}
 
 	// HTTP Defaults
+	c.HTTP.BasePath = strings.TrimSpace(c.HTTP.BasePath)
 	if c.HTTP.ReadTimeout == 0 {
 		c.HTTP.ReadTimeout = 10 * time.Second
 	}
@@ -897,6 +926,8 @@ func routeFlatKey(m map[string]any, k string, v any) {
 		m["shutdownTimeout"] = v
 
 	// HTTP
+	case "HTTP_BASE_PATH", "HTTP_BASEPATH", "BASE_PATH", "BASEPATH":
+		setPath(m, []string{"http", "basePath"}, v)
 	case "HTTP_READ_TIMEOUT", "HTTP_READTIMEOUT":
 		setPath(m, []string{"http", "readTimeout"}, v)
 	case "HTTP_WRITE_TIMEOUT", "HTTP_WRITETIMEOUT":
