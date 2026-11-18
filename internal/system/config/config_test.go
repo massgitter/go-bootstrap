@@ -254,22 +254,24 @@ func TestLoadVaultNestedFormat(t *testing.T) {
 		json.NewEncoder(w).Encode(map[string]any{
 			"data": map[string]any{
 				"data": map[string]any{
-					"NODE_ENV":         "production",
-					"SHUTDOWN_TIMEOUT": "15s",
-					"MONGODB": map[string]any{
-						"URL":    "mongodb://nested-mongo:27017",
-						"DBNAME": "nested_db",
+					"environment":     "production",
+					"shutdownTimeout": "15s",
+					"mongo": map[string]any{
+						"uri":      "mongodb://nested-mongo:27017",
+						"database": "nested_db",
 					},
-					"_JWTSECRET": "nested-secret-01234567890123456789",
-					"POSTGRES": map[string]any{
-						"DATABASE_HOST": "nested-postgres",
-						"DATABASE_PORT": 5432,
-						"DATABASE_USER": "nested_user",
-						"DATABASE_NAME": "nested_db",
+					"auth": map[string]any{
+						"jwtSecret": "nested-secret-01234567890123456789",
 					},
-					"CACHE": map[string]any{
-						"REDIS": map[string]any{
-							"ADDRESS": "nested-redis:6379",
+					"postgres": map[string]any{
+						"host":     "nested-postgres",
+						"port":     5432,
+						"user":     "nested_user",
+						"database": "nested_db",
+					},
+					"cache": map[string]any{
+						"redis": map[string]any{
+							"address": "nested-redis:6379",
 						},
 					},
 				},

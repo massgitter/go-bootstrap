@@ -569,14 +569,13 @@ func normalizeConfigInput(input any) map[string]any {
 	}
 
 	for k, v := range rawMap {
-		// If v is a nested map, normalize child and merge under section
+		// If v is a nested map, merge under section
 		if nestedMap, ok := toMapStringAny(v); ok {
-			normalizedChild := normalizeConfigChildMap(nestedMap)
 			sectionKey := normalizeSectionKey(k)
 			if existingSection, ok := result[sectionKey].(map[string]any); ok {
-				mergeAnyMaps(existingSection, normalizedChild)
+				mergeAnyMaps(existingSection, nestedMap)
 			} else {
-				result[sectionKey] = normalizedChild
+				result[sectionKey] = nestedMap
 			}
 			continue
 		}
@@ -608,80 +607,6 @@ func normalizeSectionKey(key string) string {
 	default:
 		return lower
 	}
-}
-
-func normalizeConfigChildMap(raw map[string]any) map[string]any {
-	child := make(map[string]any)
-	for k, v := range raw {
-		if nested, ok := toMapStringAny(v); ok {
-			child[normalizeSectionKey(k)] = normalizeConfigChildMap(nested)
-		} else {
-			key := k
-			upper := strings.ToUpper(k)
-			switch upper {
-			case "URL", "URI":
-				key = "uri"
-			case "DBNAME", "DB_NAME", "DATABASE", "DATABASE_NAME":
-				key = "database"
-			case "DATABASE_HOST", "DB_HOST", "HOST":
-				key = "host"
-			case "DATABASE_PORT", "DB_PORT", "PORT":
-				key = "port"
-			case "DATABASE_USER", "DB_USER", "USER":
-				key = "user"
-			case "DATABASE_PASSWORD", "DB_PASSWORD", "PASSWORD":
-				key = "password"
-			case "DATABASE_BASICAUTH", "DB_BASICAUTH", "BASICAUTH", "BASIC_AUTH", "ENCRYPTEDBASICAUTH", "ENCRYPTEDAUTH":
-				key = "basicAuth"
-			case "SSLMODE", "SSL_MODE":
-				key = "sslMode"
-			case "ADDRESS", "ADDR":
-				key = "address"
-			case "PWDIV", "PWD_IV":
-				key = "pwdIv"
-			case "PWDSECRETKEY", "PWD_SECRET_KEY":
-				key = "pwdSecretKey"
-			default:
-				if strings.Contains(k, "_") {
-					key = snakeToCamel(k)
-				}
-				if strings.EqualFold(key, "encryptedBasicAuth") || strings.EqualFold(key, "encryptedAuth") {
-					key = "basicAuth"
-				}
-				if strings.EqualFold(key, "pwdiv") {
-					key = "pwdIv"
-				}
-				if strings.EqualFold(key, "pwdsecretkey") {
-					key = "pwdSecretKey"
-				}
-			}
-			child[key] = v
-		}
-	}
-	return child
-}
-
-func snakeToCamel(s string) string {
-	if !strings.Contains(s, "_") {
-		return s
-	}
-	parts := strings.Split(s, "_")
-	var b strings.Builder
-	for i, part := range parts {
-		if part == "" {
-			continue
-		}
-		if i == 0 {
-			b.WriteString(strings.ToLower(part))
-		} else {
-			r := []rune(part)
-			b.WriteString(strings.ToUpper(string(r[0])))
-			if len(r) > 1 {
-				b.WriteString(strings.ToLower(string(r[1:])))
-			}
-		}
-	}
-	return b.String()
 }
 
 func routeFlatKey(m map[string]any, k string, v any) {
