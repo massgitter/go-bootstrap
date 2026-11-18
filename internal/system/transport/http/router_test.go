@@ -64,7 +64,7 @@ func TestNewRouter_WithBasePath(t *testing.T) {
 		{name: "prefixed dummy registrar", method: http.MethodGet, path: "/v2.0/chatbirrapi/mastercard/dummy", expectedStatus: http.StatusOK},
 
 		// BasePath crypto encrypt endpoint
-		{name: "prefixed crypto encrypt", method: http.MethodPost, path: "/v2.0/chatbirrapi/mastercard/api/v1/crypto/encrypt-basic-auth", expectedStatus: http.StatusOK},
+		{name: "prefixed crypto encrypt", method: http.MethodPost, path: "/v2.0/chatbirrapi/mastercard/crypto/encrypt-basic-auth", expectedStatus: http.StatusOK},
 	}
 
 	for _, tc := range testCases {

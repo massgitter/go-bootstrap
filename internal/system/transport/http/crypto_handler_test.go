@@ -31,12 +31,12 @@ func TestCryptoHandler_EncryptAndDecryptBasicAuth(t *testing.T) {
 	username := "dashen-bank_44cc"
 	password := "KVQzhL03]++Z&q!g4.ZL"
 
-	// 1. Test POST /api/v1/crypto/encrypt-basic-auth using default config keys
+	// 1. Test POST /crypto/encrypt-basic-auth using default config keys
 	reqBody, _ := json.Marshal(EncryptBasicAuthRequest{
 		Username: username,
 		Password: password,
 	})
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/crypto/encrypt-basic-auth", bytes.NewReader(reqBody))
+	req := httptest.NewRequest(http.MethodPost, "/crypto/encrypt-basic-auth", bytes.NewReader(reqBody))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 

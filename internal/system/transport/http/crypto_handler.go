@@ -31,13 +31,11 @@ func NewCryptoHandler(cfg config.Config, logger *slog.Logger) *CryptoHandler {
 }
 
 func (h *CryptoHandler) RegisterRoutes(router chi.Router) {
-	// Encrypt basic auth endpoints
+	// Encrypt basic auth endpoint
 	router.Post("/crypto/encrypt-basic-auth", h.encryptBasicAuth)
-	router.Post("/api/v1/crypto/encrypt-basic-auth", h.encryptBasicAuth)
 
-	// Decrypt basic auth endpoints
+	// Decrypt basic auth endpoint
 	router.Post("/crypto/decrypt-basic-auth", h.decryptBasicAuth)
-	router.Post("/api/v1/crypto/decrypt-basic-auth", h.decryptBasicAuth)
 }
 
 type EncryptBasicAuthRequest struct {

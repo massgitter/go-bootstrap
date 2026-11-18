@@ -43,9 +43,9 @@ make vault-seed
 make run
 ```
 Service starts on `http://localhost:8080`.
-- Liveness check: `GET http://localhost:8080/live`
-- Readiness check: `GET http://localhost:8080/ready`
-- Sample API: `GET http://localhost:8080/api/v1/items`
+- Liveness check: `GET http://localhost:8080/v2.0/chatbirrapi/mastercard/live`
+- Readiness check: `GET http://localhost:8080/v2.0/chatbirrapi/mastercard/ready`
+- Sample API: `GET http://localhost:8080/v2.0/chatbirrapi/mastercard/items`
 
 ---
 

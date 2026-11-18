@@ -137,13 +137,11 @@
               "raw": "{\n  \"username\": \"{{basicUsername}}\",\n  \"password\": \"{{basicPassword}}\"\n}"
             },
             "url": {
-              "raw": "{{baseUrl}}/api/v1/crypto/encrypt-basic-auth",
+              "raw": "{{baseUrl}}/crypto/encrypt-basic-auth",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "api",
-                "v1",
                 "crypto",
                 "encrypt-basic-auth"
               ]
@@ -191,13 +189,11 @@
               "raw": "{\n  \"username\": \"{{basicUsername}}\",\n  \"password\": \"{{basicPassword}}\",\n  \"secretKey\": \"{{secretKey}}\",\n  \"iv\": \"{{iv}}\"\n}"
             },
             "url": {
-              "raw": "{{baseUrl}}/api/v1/crypto/encrypt-basic-auth",
+              "raw": "{{baseUrl}}/crypto/encrypt-basic-auth",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "api",
-                "v1",
                 "crypto",
                 "encrypt-basic-auth"
               ]
@@ -241,13 +237,11 @@
               "raw": "{\n  \"encryptedData\": \"{{encryptedBasicAuth}}\",\n  \"secretKey\": \"{{secretKey}}\",\n  \"iv\": \"{{iv}}\"\n}"
             },
             "url": {
-              "raw": "{{baseUrl}}/api/v1/crypto/decrypt-basic-auth",
+              "raw": "{{baseUrl}}/crypto/decrypt-basic-auth",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
-                "api",
-                "v1",
                 "crypto",
                 "decrypt-basic-auth"
               ]

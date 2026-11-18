@@ -17,7 +17,7 @@ type sampleFinancialDTO struct {
 
 func TestDecodeAndValidate_Success(t *testing.T) {
 	jsonPayload := `{"phoneNumber":"0911223344","amount":250.50,"currency":"ETB"}`
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/voucher", bytes.NewBufferString(jsonPayload))
+	req := httptest.NewRequest(http.MethodPost, "/vouchers", bytes.NewBufferString(jsonPayload))
 
 	var dto sampleFinancialDTO
 	err := DecodeAndValidate(req, &dto)
@@ -33,7 +33,7 @@ func TestDecodeAndValidate_Success(t *testing.T) {
 func TestDecodeAndValidate_ValidationFailure(t *testing.T) {
 	// Invalid: phone number too short, amount zero, currency missing
 	jsonPayload := `{"phoneNumber":"0911","amount":0}`
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/voucher", bytes.NewBufferString(jsonPayload))
+	req := httptest.NewRequest(http.MethodPost, "/vouchers", bytes.NewBufferString(jsonPayload))
 
 	var dto sampleFinancialDTO
 	err := DecodeAndValidate(req, &dto)
@@ -51,7 +51,7 @@ func TestDecodeAndValidate_ValidationFailure(t *testing.T) {
 }
 
 func TestDecodeAndValidate_MalformedJSON(t *testing.T) {
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/voucher", bytes.NewBufferString(`{invalid-json`))
+	req := httptest.NewRequest(http.MethodPost, "/vouchers", bytes.NewBufferString(`{invalid-json`))
 
 	var dto sampleFinancialDTO
 	err := DecodeAndValidate(req, &dto)

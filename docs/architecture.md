@@ -258,11 +258,12 @@ The helper method `cfg.HTTP.RoutePrefix(serviceOverride ...string)` safely conca
 ```
 
 #### Route Mounting Under RoutePrefix
-All HTTP routes (`/live`, `/ready`, `/api/v1/crypto/...`, and module endpoints) are mounted under the concatenated `RoutePrefix`:
+All HTTP routes (`/live`, `/ready`, `/crypto/...`, and module endpoints) are mounted under the concatenated `RoutePrefix` without redundant version sub-paths like `/api/v1/`:
 - When configured:
   - `GET /v2.0/chatbirrapi/<service>/live`
   - `GET /v2.0/chatbirrapi/<service>/ready`
-  - `POST /v2.0/chatbirrapi/<service>/api/v1/crypto/encrypt-basic-auth`
+  - `POST /v2.0/chatbirrapi/<service>/crypto/encrypt-basic-auth`
+  - `POST /v2.0/chatbirrapi/<service>/crypto/decrypt-basic-auth`
   - `/v2.0/chatbirrapi/<service>/<module-routes>`
 - When both `BasePath` and `ServicePath` are empty (`""`), routes fallback to root `/` for isolated unit tests.
 
