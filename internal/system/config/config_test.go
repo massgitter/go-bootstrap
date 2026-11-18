@@ -241,16 +241,6 @@ func TestLoadVaultProductionFormat(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load from mock production Vault failed: %v", err)
 	}
-
-	if cfg.Vault.Address != server.URL {
-		t.Errorf("expected Vault address %s, got %s", server.URL, cfg.Vault.Address)
-	}
-	if cfg.Vault.Path != "secret/data/cas" {
-		t.Errorf("expected Vault path 'secret/data/cas', got %s", cfg.Vault.Path)
-	}
-	if cfg.Vault.EncryptionPath != "secret/data/enc" {
-		t.Errorf("expected Vault enc path 'secret/data/enc', got %s", cfg.Vault.EncryptionPath)
-	}
 	if cfg.HTTP.Port != 8090 {
 		t.Errorf("expected HTTP Port 8090, got %d", cfg.HTTP.Port)
 	}

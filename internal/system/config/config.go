@@ -51,7 +51,6 @@ type Config struct {
 	BasicAuth       BasicAuthConfig `mapstructure:",squash"`
 	Cache           CacheConfig     `mapstructure:",squash"`
 	Crypto          CryptoConfig    `mapstructure:",squash"`
-	Vault           VaultConfig     `mapstructure:",squash"`
 }
 
 type BasicAuthConfig struct {
@@ -138,15 +137,6 @@ type MemoryConfig struct {
 	MaxEntries int           `mapstructure:"CACHE_MEMORY_MAX_ENTRIES"`
 }
 
-type VaultConfig struct {
-	Address              string `mapstructure:"VAULT_ADDR"`
-	Path                 string `mapstructure:"VAULT_PATH"`
-	EncryptionPath       string `mapstructure:"VAULT_ENCRYPTION_PATH"`
-	AuthenticationMethod string `mapstructure:"VAULT_AUTH_METHOD"`
-	Token                string `mapstructure:"VAULT_TOKEN"`
-	AppRoleRoleID        string `mapstructure:"VAULT_APPROLE_ROLE_ID"`
-	AppRoleSecretID      string `mapstructure:"VAULT_APPROLE_SECRET_ID"`
-}
 
 type PostgresConfig struct {
 	URI                string        `mapstructure:"PG_URI"`
@@ -214,7 +204,7 @@ func Load() (*Config, error) {
 			envMap[parts[0]] = parts[1]
 		}
 	}
-	return buildConfigFromMap(envMap, vaultBootstrapConfig{})
+	return buildConfigFromMap(envMap)
 }
 
 func (c Config) Validate() error {
@@ -302,7 +292,7 @@ func (c Config) Validate() error {
 	return nil
 }
 
-func buildConfigFromMap(m map[string]string, bootstrap vaultBootstrapConfig) (*Config, error) {
+func buildConfigFromMap(m map[string]string) (*Config, error) {
 	normalizeAliases(m)
 
 	var cfg Config
@@ -311,18 +301,6 @@ func buildConfigFromMap(m map[string]string, bootstrap vaultBootstrapConfig) (*C
 	}
 
 	applyDefaults(&cfg)
-
-	if bootstrap.Address != "" {
-		cfg.Vault = VaultConfig{
-			Address:              bootstrap.Address,
-			Path:                 bootstrap.Path,
-			EncryptionPath:       bootstrap.EncryptionPath,
-			AuthenticationMethod: bootstrap.Authentication,
-			Token:                bootstrap.Token,
-			AppRoleRoleID:        bootstrap.AppRoleRoleID,
-			AppRoleSecretID:      bootstrap.AppRoleSecretID,
-		}
-	}
 
 	if err := cfg.Validate(); err != nil {
 		return nil, err
@@ -628,7 +606,7 @@ func loadConfigFromVault(bootstrap vaultBootstrapConfig, dotEnvValues map[string
 		mergedEnv[k] = v
 	}
 
-	return buildConfigFromMap(mergedEnv, bootstrap)
+	return buildConfigFromMap(mergedEnv)
 }
 
 func readVaultSecretMap(address, path, token string) (map[string]any, error) {
