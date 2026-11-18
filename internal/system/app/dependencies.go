@@ -125,9 +125,16 @@ func BootstrapInfrastructureDependencies(ctx context.Context, cfg config.Config,
 	}
 
 	// 7. SMS & Notification Gateway
-	if cfg.SMS.URL != "" {
+	smsURL := cfg.DashenSMSURL
+	if smsURL == "" {
+		smsURL = cfg.SMS.URL
+	}
+	if smsURL == "" {
+		smsURL = cfg.SMS.DashenSMSURL
+	}
+	if smsURL != "" {
 		deps.SMS = sms.NewClient(sms.Config{
-			URL:     cfg.SMS.URL,
+			URL:     smsURL,
 			Timeout: cfg.SMS.Timeout,
 		}, appLogger)
 	} else {

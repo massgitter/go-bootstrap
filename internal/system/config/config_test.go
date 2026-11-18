@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"go-bootstrap/internal/system/version"
+
+	"github.com/go-viper/mapstructure/v2"
 )
 
 func TestConfigValidation(t *testing.T) {
@@ -835,19 +837,16 @@ func TestSensitiveValueRedaction(t *testing.T) {
 }
 
 func TestSMSConfigRouting(t *testing.T) {
-	os.Setenv("DASHEN_SMS_URL", "http://sms.bank.internal:8080")
-	os.Setenv("DASHEN_SMS_TIMEOUT", "12s")
-	defer func() {
-		os.Unsetenv("DASHEN_SMS_URL")
-		os.Unsetenv("DASHEN_SMS_TIMEOUT")
-	}()
-
 	dotEnv := map[string]any{
 		"DASHEN_SMS_URL":     "http://sms.bank.internal:8080",
 		"DASHEN_SMS_TIMEOUT": "12s",
 	}
 
 	normalized := normalizeConfigInput(dotEnv)
+	if normalized["DASHEN_SMS_URL"] != "http://sms.bank.internal:8080" {
+		t.Errorf("expected root DASHEN_SMS_URL 'http://sms.bank.internal:8080', got %v", normalized["DASHEN_SMS_URL"])
+	}
+
 	smsMap, ok := normalized["sms"].(map[string]any)
 	if !ok {
 		t.Fatalf("expected sms section in normalized map, got: %#v", normalized)
@@ -860,5 +859,43 @@ func TestSMSConfigRouting(t *testing.T) {
 		t.Errorf("expected sms.timeout '12s', got %v", smsMap["timeout"])
 	}
 }
+
+func TestDashenSMSURLDirectDecodingAndRedaction(t *testing.T) {
+	vaultData := map[string]any{
+		"DASHEN_SMS_URL": "http://soapuser:secretpass@soaprequest-service.uat.svc.cluster.local/v2.0/chatbirrapi/soap",
+	}
+
+	normalized := normalizeConfigInput(vaultData)
+	var cfg Config
+	decoder, err := mapstructure.NewDecoder(&mapstructure.DecoderConfig{
+		Metadata:         nil,
+		Result:           &cfg,
+		WeaklyTypedInput: true,
+	})
+	if err != nil {
+		t.Fatalf("failed to create decoder: %v", err)
+	}
+	if err := decoder.Decode(normalized); err != nil {
+		t.Fatalf("failed to decode: %v", err)
+	}
+
+	applyDefaults(&cfg)
+
+	if !strings.Contains(cfg.DashenSMSURL, "soaprequest-service") {
+		t.Fatalf("expected DashenSMSURL to contain soaprequest-service, got: %s", cfg.DashenSMSURL)
+	}
+	if cfg.SMS.URL != cfg.DashenSMSURL {
+		t.Errorf("expected SMS.URL to match DashenSMSURL (%s), got: %s", cfg.DashenSMSURL, cfg.SMS.URL)
+	}
+
+	redacted := cfg.Redacted()
+	if strings.Contains(redacted.DashenSMSURL, "secretpass") {
+		t.Errorf("expected sensitive password in DashenSMSURL to be redacted, got: %s", redacted.DashenSMSURL)
+	}
+	if !strings.Contains(redacted.DashenSMSURL, "******") {
+		t.Errorf("expected '******' in redacted DashenSMSURL, got: %s", redacted.DashenSMSURL)
+	}
+}
+
 
 

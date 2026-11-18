@@ -41,6 +41,7 @@ type Config struct {
 	BasicAuth       BasicAuthConfig `mapstructure:"basicAuth"`
 	Cache           CacheConfig     `mapstructure:"cache"`
 	Crypto          CryptoConfig    `mapstructure:"crypto"`
+	DashenSMSURL    string          `mapstructure:"DASHEN_SMS_URL"`
 	SMS             SMSConfig       `mapstructure:"sms"`
 }
 
@@ -78,6 +79,7 @@ func (c Config) Redacted() Config {
 	redacted.Cache = c.Cache.Redacted()
 	redacted.Crypto = c.Crypto.Redacted()
 	redacted.SMS = c.SMS.Redacted()
+	redacted.DashenSMSURL = MaskURI(c.DashenSMSURL)
 	return redacted
 }
 
@@ -93,6 +95,7 @@ func (c Config) LogValue() slog.Value {
 		slog.Any("basicAuth", c.BasicAuth),
 		slog.Any("cache", c.Cache),
 		slog.Any("crypto", c.Crypto),
+		slog.String("DASHEN_SMS_URL", MaskURI(c.DashenSMSURL)),
 		slog.Any("sms", c.SMS),
 	)
 }
@@ -387,20 +390,26 @@ func (c CryptoConfig) LogValue() slog.Value {
 }
 
 type SMSConfig struct {
-	URL     string        `mapstructure:"url"`
-	Timeout time.Duration `mapstructure:"timeout"`
+	URL          string        `mapstructure:"url"`
+	DashenSMSURL string        `mapstructure:"DASHEN_SMS_URL"`
+	Timeout      time.Duration `mapstructure:"timeout"`
 }
 
 func (s SMSConfig) Redacted() SMSConfig {
 	return SMSConfig{
-		URL:     MaskURI(s.URL),
-		Timeout: s.Timeout,
+		URL:          MaskURI(s.URL),
+		DashenSMSURL: MaskURI(s.DashenSMSURL),
+		Timeout:      s.Timeout,
 	}
 }
 
 func (s SMSConfig) LogValue() slog.Value {
+	url := s.DashenSMSURL
+	if url == "" {
+		url = s.URL
+	}
 	return slog.GroupValue(
-		slog.String("url", MaskURI(s.URL)),
+		slog.String("DASHEN_SMS_URL", MaskURI(url)),
 		slog.Duration("timeout", s.Timeout),
 	)
 }
@@ -697,7 +706,25 @@ func applyDefaults(c *Config) {
 	c.Crypto.PWDiv = strings.TrimSpace(c.Crypto.PWDiv)
 
 	// SMS Defaults
+	c.DashenSMSURL = strings.TrimSpace(c.DashenSMSURL)
 	c.SMS.URL = strings.TrimSpace(c.SMS.URL)
+	c.SMS.DashenSMSURL = strings.TrimSpace(c.SMS.DashenSMSURL)
+	if c.DashenSMSURL != "" {
+		if c.SMS.URL == "" {
+			c.SMS.URL = c.DashenSMSURL
+		}
+		if c.SMS.DashenSMSURL == "" {
+			c.SMS.DashenSMSURL = c.DashenSMSURL
+		}
+	} else if c.SMS.DashenSMSURL != "" {
+		c.DashenSMSURL = c.SMS.DashenSMSURL
+		if c.SMS.URL == "" {
+			c.SMS.URL = c.SMS.DashenSMSURL
+		}
+	} else if c.SMS.URL != "" {
+		c.DashenSMSURL = c.SMS.URL
+		c.SMS.DashenSMSURL = c.SMS.URL
+	}
 	if c.SMS.Timeout == 0 {
 		c.SMS.Timeout = 10 * time.Second
 	}
@@ -997,7 +1024,9 @@ func routeFlatKey(m map[string]any, k string, v any) {
 
 	// SMS & Notification Gateway
 	case "DASHEN_SMS_URL", "SMS_URL", "DASHEN_SMS_BASE_URL":
+		m["DASHEN_SMS_URL"] = v
 		setPath(m, []string{"sms", "url"}, v)
+		setPath(m, []string{"sms", "DASHEN_SMS_URL"}, v)
 	case "DASHEN_SMS_TIMEOUT", "SMS_TIMEOUT":
 		setPath(m, []string{"sms", "timeout"}, v)
 
