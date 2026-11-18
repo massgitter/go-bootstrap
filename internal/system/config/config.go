@@ -21,16 +21,7 @@ import (
 	"unicode"
 
 	"github.com/go-viper/mapstructure/v2"
-)
-
-const (
-	defaultEnvPath   = ".env"
-	vaultAddrKey     = "VAULT_ADDR"
-	vaultTokenKey    = "VAULT_TOKEN"
-	vaultPathKey     = "VAULT_PATH"
-	vaultAuthKey     = "VAULT_AUTH_METHOD"
-	vaultRoleIDKey   = "VAULT_APPROLE_ROLE_ID"
-	vaultSecretIDKey = "VAULT_APPROLE_SECRET_ID"
+	"github.com/spf13/viper"
 )
 
 var vaultHTTPClient = &http.Client{
@@ -180,20 +171,74 @@ type CryptoConfig struct {
 }
 
 // Load builds and validates the service configuration.
-// If VAULT_PATH (or VAULT_PATH_CARD / VAULT_PATH_LC / VAULT_PATH_CLW) is set, config is loaded from Vault.
+// If VAULT_PATH_CARD (or VAULT_PATH / VAULT_PATH_LC / VAULT_PATH_CLW) is set, config is loaded from Vault.
 // Otherwise, it loads from process environment and .env.
 func Load() (*Config, error) {
-	dotEnvValues, _ := parseOptionalDotEnvFile(defaultEnvPath)
+	viper.Reset()
+	viper.SetConfigFile(".env")
+	_ = viper.ReadInConfig()
+	viper.AutomaticEnv()
 
-	vaultPath := resolveFirst(dotEnvValues, vaultPathKey, "VAULT_PATH_CARD", "VAULT_PATH_LC", "VAULT_PATH_CLW")
-	if vaultPath != "" {
-		bootstrap, err := loadVaultBootstrapConfig(dotEnvValues)
-		if err != nil {
-			return nil, err
-		}
-		return loadConfigFromVault(bootstrap, dotEnvValues)
+	VaultAddress := viper.GetString("VAULT_ADDR")
+	VaultToken := viper.GetString("VAULT_TOKEN")
+	VaultPath := viper.GetString("VAULT_PATH_CARD")
+	if VaultPath == "" {
+		VaultPath = viper.GetString("VAULT_PATH")
+	}
+	if VaultPath == "" {
+		VaultPath = viper.GetString("VAULT_PATH_LC")
+	}
+	if VaultPath == "" {
+		VaultPath = viper.GetString("VAULT_PATH_CLW")
 	}
 
+	if VaultPath != "" {
+		if VaultAddress == "" {
+			return nil, errors.New("vault address is required (VAULT_ADDR)")
+		}
+		if VaultToken == "" {
+			return nil, errors.New("vault token is required (VAULT_TOKEN)")
+		}
+
+		vaultData, err := readVaultSecretMap(VaultAddress, VaultPath, VaultToken)
+		if err != nil {
+			return nil, fmt.Errorf("read vault main path %s: %w", VaultPath, err)
+		}
+
+		vaultEnvMap := flattenVaultData(vaultData)
+
+		VaultEncryptionPath := viper.GetString("VAULT_ENCRYPTION_PATH")
+		encEnvMap := make(map[string]string)
+		if VaultEncryptionPath != "" {
+			encData, err := readVaultSecretMap(VaultAddress, VaultEncryptionPath, VaultToken)
+			if err != nil {
+				return nil, fmt.Errorf("read vault encryption path %s: %w", VaultEncryptionPath, err)
+			}
+			encEnvMap = flattenVaultData(encData)
+		}
+
+		dotEnvValues, _ := parseOptionalDotEnvFile(".env")
+		mergedEnv := make(map[string]string)
+		for k, v := range dotEnvValues {
+			mergedEnv[k] = v
+		}
+		for _, entry := range os.Environ() {
+			parts := strings.SplitN(entry, "=", 2)
+			if len(parts) == 2 && parts[1] != "" {
+				mergedEnv[parts[0]] = parts[1]
+			}
+		}
+		for k, v := range vaultEnvMap {
+			mergedEnv[k] = v
+		}
+		for k, v := range encEnvMap {
+			mergedEnv[k] = v
+		}
+
+		return buildConfigFromMap(mergedEnv)
+	}
+
+	dotEnvValues, _ := parseOptionalDotEnvFile(".env")
 	envMap := make(map[string]string)
 	for k, v := range dotEnvValues {
 		envMap[k] = v
@@ -456,97 +501,7 @@ func applyDefaults(c *Config) {
 
 // ===== Vault Loader =====
 
-type vaultBootstrapConfig struct {
-	Address         string
-	Path            string
-	EncryptionPath  string
-	Authentication  string
-	Token           string
-	AppRoleRoleID   string
-	AppRoleSecretID string
-}
 
-func loadVaultBootstrapConfig(envMap map[string]string) (vaultBootstrapConfig, error) {
-	bootstrap := vaultBootstrapConfig{
-		Address:         resolveFirst(envMap, vaultAddrKey, "VAULT_URL"),
-		Path:            resolveFirst(envMap, vaultPathKey, "VAULT_PATH_CARD", "VAULT_PATH_LC", "VAULT_PATH_CLW"),
-		EncryptionPath:  resolveFirst(envMap, "VAULT_ENCRYPTION_PATH"),
-		Authentication:  strings.ToUpper(resolveValue(envMap, vaultAuthKey)),
-		Token:           resolveValue(envMap, vaultTokenKey),
-		AppRoleRoleID:   resolveValue(envMap, vaultRoleIDKey),
-		AppRoleSecretID: resolveValue(envMap, vaultSecretIDKey),
-	}
-
-	if bootstrap.Authentication == "" {
-		switch {
-		case bootstrap.Token != "":
-			bootstrap.Authentication = "TOKEN"
-		case bootstrap.AppRoleRoleID != "" || bootstrap.AppRoleSecretID != "":
-			bootstrap.Authentication = "APPROLE"
-		}
-	}
-
-	if bootstrap.Address == "" {
-		return vaultBootstrapConfig{}, errors.New("vault bootstrap requires VAULT_ADDR when VAULT_PATH is set")
-	}
-	return bootstrap, nil
-}
-
-func loadConfigFromVault(bootstrap vaultBootstrapConfig, dotEnvValues map[string]string) (*Config, error) {
-	token := bootstrap.Token
-	if bootstrap.Authentication == "APPROLE" {
-		t, err := loginWithAppRole(bootstrap.Address, bootstrap.AppRoleRoleID, bootstrap.AppRoleSecretID)
-		if err != nil {
-			return nil, fmt.Errorf("vault approle login: %w", err)
-		}
-		token = t
-	}
-
-	if token == "" {
-		return nil, errors.New("vault token is required")
-	}
-
-	vaultData, err := readVaultSecretMap(bootstrap.Address, bootstrap.Path, token)
-	if err != nil {
-		return nil, fmt.Errorf("read vault main path %s: %w", bootstrap.Path, err)
-	}
-
-	vaultEnvMap := flattenVaultData(vaultData)
-
-	encEnvMap := make(map[string]string)
-	if bootstrap.EncryptionPath != "" {
-		encData, err := readVaultSecretMap(bootstrap.Address, bootstrap.EncryptionPath, token)
-		if err != nil {
-			return nil, fmt.Errorf("read vault encryption path %s: %w", bootstrap.EncryptionPath, err)
-		}
-		encEnvMap = flattenVaultData(encData)
-	}
-
-	// Merge configuration maps:
-	// Priority order:
-	// 1. .env file
-	// 2. process environment
-	// 3. Vault main secrets
-	// 4. Vault encryption secrets
-	mergedEnv := make(map[string]string)
-	for k, v := range dotEnvValues {
-		mergedEnv[k] = v
-	}
-	for _, entry := range os.Environ() {
-		parts := strings.SplitN(entry, "=", 2)
-		if len(parts) == 2 && parts[1] != "" {
-			mergedEnv[parts[0]] = parts[1]
-		}
-	}
-	for k, v := range vaultEnvMap {
-		mergedEnv[k] = v
-	}
-	for k, v := range encEnvMap {
-		mergedEnv[k] = v
-	}
-
-	return buildConfigFromMap(mergedEnv)
-}
 
 func readVaultSecretMap(address, path, token string) (map[string]any, error) {
 	if address == "" || path == "" {
@@ -674,29 +629,7 @@ func camelToSnakeUpper(s string) string {
 	return b.String()
 }
 
-func loginWithAppRole(addr, roleID, secretID string) (string, error) {
-	loginURL := fmt.Sprintf("%s/v1/auth/approle/login", strings.TrimRight(addr, "/"))
-	payload := fmt.Sprintf(`{"role_id":"%s","secret_id":"%s"}`, roleID, secretID)
-	resp, err := vaultHTTPClient.Post(loginURL, "application/json", strings.NewReader(payload))
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("status %d", resp.StatusCode)
-	}
-
-	var res struct {
-		Auth struct {
-			ClientToken string `json:"client_token"`
-		} `json:"auth"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
-		return "", err
-	}
-	return res.Auth.ClientToken, nil
-}
 
 // ===== Utility .env parser =====
 
@@ -727,42 +660,7 @@ func parseOptionalDotEnvFile(path string) (map[string]string, error) {
 	return res, scanner.Err()
 }
 
-func resolveValue(envMap map[string]string, key string) string {
-	if envMap != nil {
-		if val, ok := envMap[key]; ok && val != "" {
-			return val
-		}
-	}
-	if val, ok := os.LookupEnv(key); ok && val != "" {
-		return val
-	}
-	return ""
-}
 
-func resolveValueDefault(envMap map[string]string, key, defaultValue string) string {
-	val := resolveValue(envMap, key)
-	if val == "" {
-		return defaultValue
-	}
-	return val
-}
-
-func resolveFirst(envMap map[string]string, keys ...string) string {
-	for _, k := range keys {
-		if val := resolveValue(envMap, k); val != "" {
-			return val
-		}
-	}
-	return ""
-}
-
-func resolveFirstDefault(envMap map[string]string, defaultValue string, keys ...string) string {
-	val := resolveFirst(envMap, keys...)
-	if val == "" {
-		return defaultValue
-	}
-	return val
-}
 
 func normalizeBasePath(value string) string {
 	value = strings.TrimSpace(value)
