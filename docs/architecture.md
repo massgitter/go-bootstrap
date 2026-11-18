@@ -12,6 +12,7 @@ This document serves as the reusable blueprint and specification for services bu
 4. **Decoupled Inter-Module Communication**: Modules **never** import other business modules directly. If Module A needs Module B, Module A defines an interface in its `application/` layer, and an adapter maps them at the composition root (`internal/system/app/dependencies.go`).
 5. **Fail-Fast Configuration**: Config is validated strictly on startup before listening on ports. No silent zero values for required secrets or database URIs.
 6. **Graceful Degradation for Optimization**: Caching and rate limiting are performance optimizations. If Redis is down, the system degrades to in-memory caching or misses safely rather than taking the service down.
+7. **Service-Specific Configuration Extensibility**: Shared platform configurations (`mongo`, `postgres`, `auth`, `basicAuth`, `cache`, `crypto`, `http`, `DASHEN_SMS_URL`) are standardized in `internal/system/config`. Application-specific configuration values (such as the HTTP listening `Port`, service URLs, and business feature flags) must NOT be hardcoded into the shared `HTTPConfig` or boilerplate. Instead, each service defines its own service-specific configuration struct (e.g., `Card CardConfig`, `Kiosk KioskConfig`) and binds its own port to prevent port collisions across services.
 
 ---
 
@@ -142,3 +143,87 @@ graph LR
   Uses `robfig/cron/v3` integrated with the application graceful shutdown lifecycle.
 * **Distributed Locking**:
   `WithDistributedLock` decorator ensures scheduled jobs execute on **exactly one pod** in multi-replica deployments.
+
+---
+
+## 6. Service Configuration & Extension Guidelines
+
+### A. Shared Platform vs. Service-Specific Configuration
+
+The configuration system enforces a strict separation between shared infrastructure and microservice-specific settings:
+
+| Config Layer | Scope | Where Defined | Examples |
+| :--- | :--- | :--- | :--- |
+| **Shared Platform** | Common to all services across Dashen Super-App | `internal/system/config` | MongoDB URI, PostgreSQL DSN, Redis host, JWT secrets, Basic Auth cipher, Crypto keys, `DASHEN_SMS_URL`, logging, shutdown timeout. |
+| **Service-Specific** | Unique to the microservice / bounded application | Defined in each service (e.g., `cmd/` or service config package) | HTTP listening `Port` (e.g., `CARD_PORT`, `KIOSK_PORT`), upstream vendor URLs, business feature flags, workflow limits. |
+
+### B. Defining Application-Specific Values & Port
+
+Because multiple services cannot share the same port and each service has distinct runtime dependencies, **application-specific values like `Port` must be added for each service** rather than baked into the shared platform `HTTPConfig`.
+
+Each service defines its own top-level configuration struct that embeds the shared `Config` (or composes it) alongside its service-specific block:
+
+```go
+// Example: in superapp-card
+type Config struct {
+	Environment     config.Environment     `mapstructure:"environment"`
+	LogLevel        slog.Level             `mapstructure:"logLevel"`
+	ShutdownTimeout time.Duration          `mapstructure:"shutdownTimeout"`
+	HTTP            config.HTTPConfig      `mapstructure:"http"`
+	Mongo           config.MongoConfig     `mapstructure:"mongo"`
+	Postgres        config.PostgresConfig  `mapstructure:"postgres"`
+	Auth            config.AuthConfig      `mapstructure:"auth"`
+	BasicAuth       config.BasicAuthConfig `mapstructure:"basicAuth"`
+	Cache           config.CacheConfig     `mapstructure:"cache"`
+	Crypto          config.CryptoConfig    `mapstructure:"crypto"`
+	DashenSMSURL    string                 `mapstructure:"DASHEN_SMS_URL"`
+	Card            CardConfig             `mapstructure:"card"`
+}
+
+type CardConfig struct {
+	Port int `mapstructure:"port"` // or CARD_PORT in .env / Vault
+	// Card-specific settings (e.g. MastercardBaseURL, CoBrandedURL)
+}
+```
+
+```go
+// Example: in superapp-kiosk-aop
+type Config struct {
+	Environment     config.Environment     `mapstructure:"environment"`
+	LogLevel        slog.Level             `mapstructure:"logLevel"`
+	ShutdownTimeout time.Duration          `mapstructure:"shutdownTimeout"`
+	HTTP            config.HTTPConfig      `mapstructure:"http"`
+	Mongo           config.MongoConfig     `mapstructure:"mongo"`
+	Postgres        config.PostgresConfig  `mapstructure:"postgres"`
+	Auth            config.AuthConfig      `mapstructure:"auth"`
+	BasicAuth       config.BasicAuthConfig `mapstructure:"basicAuth"`
+	Cache           config.CacheConfig     `mapstructure:"cache"`
+	Crypto          config.CryptoConfig    `mapstructure:"crypto"`
+	DashenSMSURL    string                 `mapstructure:"DASHEN_SMS_URL"`
+	Kiosk           KioskConfig            `mapstructure:"kiosk"`
+}
+
+type KioskConfig struct {
+	Port int `mapstructure:"port"` // or KIOSK_PORT in .env / Vault
+	// Kiosk-specific settings (e.g. biometric match threshold, branch validation)
+}
+```
+
+### C. Binding Service Port to the HTTP Server
+
+In `cmd/main.go`, the application passes the resolved service port/address to `app.New`:
+
+```go
+// Bind the service-specific port to the HTTP server address:
+serviceAddr := fmt.Sprintf(":%d", cfg.Card.Port)
+// Or with specific host binding:
+// serviceAddr := net.JoinHostPort(cfg.HTTP.Address, strconv.Itoa(cfg.Card.Port))
+
+application := app.New(cfg.Config, logger, build, dependencies, serviceAddr)
+```
+
+This architectural rule ensures:
+1. **Zero Port Collisions**: Services run side-by-side without port conflicts in local development, QA environments, and Kubernetes pod deployments.
+2. **Standardized Platform Evolution**: Security patches, database connection pooling updates, and observability enhancements in `internal/system` apply uniformly across all services without breaking service-specific contracts.
+3. **Fail-Fast Port Validation**: Services fail fast during startup if their specific port is missing or invalid.
+
