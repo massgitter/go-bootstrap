@@ -36,23 +36,6 @@ func NewHandler(logger *slog.Logger, service Service, authenticator *middleware.
 	return &Handler{logger: logger, service: service, authenticator: authenticator}
 }
 
-func (h *Handler) RegisterRoutes(router chi.Router) {
-	// Public routes
-	router.Get("/items", h.list)
-	router.Get("/items/{id}", h.getByID)
-
-	// Authenticated routes
-	router.Group(func(r chi.Router) {
-		r.Use(h.authenticator.RequireIdentity())
-
-		r.Post("/items", h.create)
-		r.Patch("/items/{id}", h.update)
-		r.Post("/items/{id}/publish", h.publish)
-		r.Post("/items/{id}/archive", h.archive)
-		r.Delete("/items/{id}", h.delete)
-	})
-}
-
 // ===== DTOs =====
 
 type itemResponse struct {
