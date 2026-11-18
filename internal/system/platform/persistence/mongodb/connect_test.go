@@ -15,17 +15,18 @@ func TestBuildMongoURI(t *testing.T) {
 	key := "01234567890123456789012345678901"
 	iv := "012345678901"
 
-	// Direct URI takes precedence
-	directCfg := config.MongoConfig{
-		URI:      "mongodb://localhost:27017/my_db",
+	// Unauthenticated URI
+	unauthCfg := config.MongoConfig{
+		Host:     "localhost",
+		Port:     "27017",
 		Database: "my_db",
 	}
-	uri, err := BuildMongoURI(directCfg)
+	uri, err := BuildMongoURI(unauthCfg)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if uri != "mongodb://localhost:27017/my_db" {
-		t.Fatalf("expected direct URI, got %s", uri)
+		t.Fatalf("expected unauthenticated URI, got %s", uri)
 	}
 
 	// Encrypted basic auth URI construction

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"go-bootstrap/internal/system/config"
 	"go-bootstrap/internal/system/health"
@@ -64,7 +65,56 @@ func (a *App) ListenAddr() string {
 	return a.server.Addr
 }
 
+// VerifyInfrastructureConnections verifies that PostgreSQL, Redis, and MongoDB connections
+// are initialized and actively established (ping responsive). If any connection is missing
+// or unestablished, it returns an error immediately to prevent the server from starting.
+func (a *App) VerifyInfrastructureConnections(ctx context.Context) error {
+	checkCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	// 1. Verify PostgreSQL connection
+	if a.dependencies.Postgres == nil {
+		return errors.New("postgresql connection is not initialized")
+	}
+	sqlDB, err := a.dependencies.Postgres.DB()
+	if err != nil {
+		return fmt.Errorf("postgresql get sql.DB: %w", err)
+	}
+	if err := sqlDB.PingContext(checkCtx); err != nil {
+		return fmt.Errorf("postgresql connection not established (ping failed): %w", err)
+	}
+
+	// 2. Verify Redis connection
+	if a.dependencies.Redis == nil {
+		return errors.New("redis connection is not initialized")
+	}
+	if err := a.dependencies.Redis.Ping(checkCtx); err != nil {
+		return fmt.Errorf("redis connection not established (ping failed): %w", err)
+	}
+
+	// 3. Verify MongoDB connection
+	if a.dependencies.Mongo == nil {
+		return errors.New("mongodb connection is not initialized")
+	}
+	if err := a.dependencies.Mongo.PingContext(checkCtx); err != nil {
+		return fmt.Errorf("mongodb connection not established (ping failed): %w", err)
+	}
+
+	a.logger.Info("infrastructure connections verified successfully",
+		"postgres", "connected",
+		"redis", "connected",
+		"mongodb", "connected",
+	)
+	return nil
+}
+
 func (a *App) Run(ctx context.Context) error {
+	// Enforce pre-flight check: App must NOT start before checking postgres, redis, and mongo connections are established
+	if err := a.VerifyInfrastructureConnections(ctx); err != nil {
+		a.logger.Error("aborting startup: infrastructure connections not established", "error", err)
+		return fmt.Errorf("pre-flight connection check failed: %w", err)
+	}
+
 	if a.dependencies.Scheduler != nil {
 		a.dependencies.Scheduler.Start()
 	}

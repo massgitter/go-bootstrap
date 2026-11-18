@@ -26,14 +26,13 @@ func TestConfigValidation(t *testing.T) {
 			MaxRequestBodyBytes: 1024,
 		},
 		Mongo: MongoConfig{
-			URI:            "mongodb://localhost:27017",
+			Host:           "localhost",
 			Database:       "test_db",
 			ConnectTimeout: 5 * time.Second,
 		},
 		Postgres: PostgresConfig{
 			Host:     "localhost",
 			Port:     5432,
-			User:     "postgres",
 			Database: "superapp",
 		},
 		Cache: CacheConfig{
@@ -56,7 +55,7 @@ func TestConfigValidation(t *testing.T) {
 	}
 
 	// Test Postgres DSN
-	if dsn := cfg.Postgres.DSN(); dsn != "host=localhost port=5432 user=postgres password= dbname=superapp sslmode=disable" {
+	if dsn := cfg.Postgres.DSN(); dsn != "host=localhost port=5432 dbname=superapp sslmode=disable" {
 		t.Fatalf("unexpected DSN output: %s", dsn)
 	}
 
@@ -75,18 +74,18 @@ func TestConfigValidation(t *testing.T) {
 func TestLoadDirectEnv(t *testing.T) {
 	os.Setenv("environment", "production")
 	os.Setenv("auth.jwtSecret", "super-secret-key-1234567890123456")
-	os.Setenv("mongo.uri", "mongodb://test-cluster:27017")
+	os.Setenv("mongo.host", "test-cluster")
+	os.Setenv("mongo.port", "27017")
 	os.Setenv("mongo.database", "test_db")
 	os.Setenv("postgres.host", "postgres-cluster")
-	os.Setenv("postgres.user", "postgres")
 	os.Setenv("postgres.database", "postgres_db")
 	os.Setenv("cache.redis.host", "redis-cluster")
 	defer os.Unsetenv("environment")
 	defer os.Unsetenv("auth.jwtSecret")
-	defer os.Unsetenv("mongo.uri")
+	defer os.Unsetenv("mongo.host")
+	defer os.Unsetenv("mongo.port")
 	defer os.Unsetenv("mongo.database")
 	defer os.Unsetenv("postgres.host")
-	defer os.Unsetenv("postgres.user")
 	defer os.Unsetenv("postgres.database")
 	defer os.Unsetenv("cache.redis.host")
 
@@ -97,8 +96,8 @@ func TestLoadDirectEnv(t *testing.T) {
 	if cfg.Environment != EnvironmentProduction {
 		t.Fatalf("expected Environment production, got %q", cfg.Environment)
 	}
-	if cfg.Mongo.URI != "mongodb://test-cluster:27017" {
-		t.Fatalf("expected Mongo URI 'mongodb://test-cluster:27017', got %q", cfg.Mongo.URI)
+	if cfg.Mongo.Host != "test-cluster" {
+		t.Fatalf("expected Mongo Host 'test-cluster', got %q", cfg.Mongo.Host)
 	}
 	if cfg.Postgres.Host != "postgres-cluster" {
 		t.Fatalf("expected Postgres Host 'postgres-cluster', got %q", cfg.Postgres.Host)
@@ -132,14 +131,15 @@ func TestLoadCleanVaultConfig(t *testing.T) {
 							"servicePath": "bootstrap",
 						},
 						"mongo": map[string]any{
-							"uri":      "mongodb://mongo.bank.internal:27017",
+							"host":     "mongo.bank.internal",
+							"port":     "27017",
 							"database": "prod_mongo_db",
 						},
 						"postgres": map[string]any{
-							"host":     "postgres.bank.internal",
-							"port":     5432,
-							"user":     "postgres_user",
-							"database": "prod_pg_db",
+							"host":      "postgres.bank.internal",
+							"port":      5432,
+							"database":  "prod_pg_db",
+							"basicAuth": "enc-pg-auth.tag",
 						},
 						"cache": map[string]any{
 							"redis": map[string]any{
@@ -183,14 +183,17 @@ func TestLoadCleanVaultConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load from clean Vault failed: %v", err)
 	}
-	if cfg.Mongo.URI != "mongodb://mongo.bank.internal:27017" {
-		t.Errorf("expected Mongo URI, got %s", cfg.Mongo.URI)
+	if cfg.Mongo.Host != "mongo.bank.internal" {
+		t.Errorf("expected Mongo Host 'mongo.bank.internal', got %s", cfg.Mongo.Host)
 	}
 	if cfg.Postgres.Host != "postgres.bank.internal" {
 		t.Errorf("expected Postgres host 'postgres.bank.internal', got %s", cfg.Postgres.Host)
 	}
 	if cfg.Postgres.Database != "prod_pg_db" {
 		t.Errorf("expected Postgres db 'prod_pg_db', got %s", cfg.Postgres.Database)
+	}
+	if cfg.Postgres.EncryptedBasicAuth != "enc-pg-auth.tag" {
+		t.Errorf("expected Postgres basicAuth 'enc-pg-auth.tag', got %s", cfg.Postgres.EncryptedBasicAuth)
 	}
 	if cfg.Crypto.PWDSecretKey != "pwd-secret-32-byte-key-12345678" {
 		t.Errorf("expected PWDSecretKey, got %s", cfg.Crypto.PWDSecretKey)
@@ -239,7 +242,8 @@ func TestMapstructureDecode(t *testing.T) {
 	cleanData := map[string]any{
 		"environment": "production",
 		"mongo": map[string]any{
-			"uri":       "mongodb://mongo.bank.internal:27017",
+			"host":      "mongo.bank.internal",
+			"port":      "27017",
 			"database":  "prod_mongo_db",
 			"basicAuth": "mongo_cipher.tag",
 		},
@@ -276,8 +280,11 @@ func TestMapstructureDecode(t *testing.T) {
 	if cfg.Mongo.Database != "prod_mongo_db" {
 		t.Errorf("expected Mongo.Database 'prod_mongo_db', got %s", cfg.Mongo.Database)
 	}
-	if cfg.Mongo.URI != "mongodb://mongo.bank.internal:27017" {
-		t.Errorf("expected Mongo.URI 'mongodb://mongo.bank.internal:27017', got %s", cfg.Mongo.URI)
+	if cfg.Mongo.Host != "mongo.bank.internal" {
+		t.Errorf("expected Mongo.Host 'mongo.bank.internal', got %s", cfg.Mongo.Host)
+	}
+	if cfg.Mongo.Port != "27017" {
+		t.Errorf("expected Mongo.Port '27017', got %s", cfg.Mongo.Port)
 	}
 	if cfg.Mongo.EncryptedBasicAuth != "mongo_cipher.tag" {
 		t.Errorf("expected Mongo.EncryptedBasicAuth 'mongo_cipher.tag', got %s", cfg.Mongo.EncryptedBasicAuth)
@@ -334,13 +341,13 @@ func TestLoadGroupedHuluCoreApiVaultFormat(t *testing.T) {
 						"mongo": map[string]any{
 							"connectTimeout": "10s",
 							"database":       "hulu_core",
-							"uri":            "mongodb://localhost:27017",
+							"host":           "localhost",
+							"port":           "27017",
 							"basicAuth":      "mongo-cipher.tag",
 						},
 						"postgres": map[string]any{
 							"host":      "localhost",
 							"port":      5432,
-							"user":      "postgres",
 							"database":  "superapp",
 							"basicAuth": "pgcipher.tag",
 						},
@@ -409,8 +416,8 @@ func TestLoadGroupedHuluCoreApiVaultFormat(t *testing.T) {
 	if cfg.Mongo.Database != "hulu_core" {
 		t.Errorf("expected Mongo.Database 'hulu_core', got %s", cfg.Mongo.Database)
 	}
-	if cfg.Mongo.URI != "mongodb://localhost:27017" {
-		t.Errorf("expected Mongo.URI 'mongodb://localhost:27017', got %s", cfg.Mongo.URI)
+	if cfg.Mongo.Host != "localhost" {
+		t.Errorf("expected Mongo.Host 'localhost', got %s", cfg.Mongo.Host)
 	}
 	if cfg.Mongo.EncryptedBasicAuth != "mongo-cipher.tag" {
 		t.Errorf("expected Mongo.EncryptedBasicAuth 'mongo-cipher.tag', got %s", cfg.Mongo.EncryptedBasicAuth)
@@ -518,16 +525,14 @@ func TestSensitiveValueRedaction(t *testing.T) {
 			ReadTimeout: 5 * time.Second,
 		},
 		Mongo: MongoConfig{
-			URI:                mongoURI,
+			Host:               "localhost",
+			Port:               "27017",
 			Database:           "app_db",
 			EncryptedBasicAuth: "encrypted-mongo-basicauth-token",
 		},
 		Postgres: PostgresConfig{
-			URI:                pgURI,
 			Host:               "localhost",
 			Port:               5432,
-			User:               "postgres",
-			Password:           "topsecret-pg-pass",
 			Database:           "app_db",
 			EncryptedBasicAuth: "encrypted-pg-basicauth-token",
 		},
@@ -559,9 +564,6 @@ func TestSensitiveValueRedaction(t *testing.T) {
 	if rawCfg.Auth.JWTSecret != "raw-jwt-secret-key-32-chars-long!" {
 		t.Errorf("original config was mutated! JWTSecret=%s", rawCfg.Auth.JWTSecret)
 	}
-	if rawCfg.Postgres.Password != "topsecret-pg-pass" {
-		t.Errorf("original config was mutated! Postgres.Password=%s", rawCfg.Postgres.Password)
-	}
 
 	// Verify redacted copy has masked values
 	if redacted.Auth.JWTSecret != RedactedPlaceholder {
@@ -579,14 +581,8 @@ func TestSensitiveValueRedaction(t *testing.T) {
 	if redacted.BasicAuth.EncryptedAuth != RedactedPlaceholder {
 		t.Errorf("expected redacted BasicAuth, got %s", redacted.BasicAuth.EncryptedAuth)
 	}
-	if redacted.Postgres.Password != RedactedPlaceholder {
-		t.Errorf("expected redacted Postgres password, got %s", redacted.Postgres.Password)
-	}
 	if redacted.Postgres.EncryptedBasicAuth != RedactedPlaceholder {
 		t.Errorf("expected redacted Postgres basicAuth, got %s", redacted.Postgres.EncryptedBasicAuth)
-	}
-	if strings.Contains(redacted.Postgres.URI, "pgPass987") {
-		t.Errorf("expected redacted Postgres URI, got %s", redacted.Postgres.URI)
 	}
 	if redacted.Cache.Redis.Password != RedactedPlaceholder {
 		t.Errorf("expected redacted Redis password, got %s", redacted.Cache.Redis.Password)
@@ -594,8 +590,8 @@ func TestSensitiveValueRedaction(t *testing.T) {
 	if redacted.Cache.Redis.EncryptedBasicAuth != RedactedPlaceholder {
 		t.Errorf("expected redacted Redis basicAuth, got %s", redacted.Cache.Redis.EncryptedBasicAuth)
 	}
-	if strings.Contains(redacted.Mongo.URI, "secretPass123") {
-		t.Errorf("expected redacted Mongo URI, got %s", redacted.Mongo.URI)
+	if redacted.Mongo.EncryptedBasicAuth != RedactedPlaceholder {
+		t.Errorf("expected redacted Mongo basicAuth, got %s", redacted.Mongo.EncryptedBasicAuth)
 	}
 
 	// 4. Test String() and GoString()
@@ -606,9 +602,8 @@ func TestSensitiveValueRedaction(t *testing.T) {
 		"raw-internal-sync-secret-value",
 		"raw-pwd-secret-key-32-chars-long!",
 		"raw-pwd-iv-12",
-		"topsecret-pg-pass",
-		"pgPass987",
-		"secretPass123",
+		"encrypted-pg-basicauth-token",
+		"encrypted-mongo-basicauth-token",
 		"redis-secret-pass",
 	} {
 		if strings.Contains(str, secret) {
@@ -630,9 +625,8 @@ func TestSensitiveValueRedaction(t *testing.T) {
 		"raw-internal-sync-secret-value",
 		"raw-pwd-secret-key-32-chars-long!",
 		"raw-pwd-iv-12",
-		"topsecret-pg-pass",
-		"pgPass987",
-		"secretPass123",
+		"encrypted-pg-basicauth-token",
+		"encrypted-mongo-basicauth-token",
 		"redis-secret-pass",
 	} {
 		if strings.Contains(logOutput, secret) {

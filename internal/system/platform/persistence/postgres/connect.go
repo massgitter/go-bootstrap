@@ -21,43 +21,35 @@ import (
 )
 
 // BuildPostgresDSN generates the PostgreSQL connection string.
-// If EncryptedBasicAuth is set, it decrypts the credentials using the provided vault keys.
+// If EncryptedBasicAuth is set, it decrypts credentials using vaultKeys (secretKey, iv).
+// If EncryptedBasicAuth is empty, it constructs an unauthenticated connection string.
 func BuildPostgresDSN(cfg config.PostgresConfig, vaultKeys ...string) (string, error) {
-	if strings.TrimSpace(cfg.URI) != "" {
-		uri := cfg.URI
-		if cfg.Database != "" {
-			uri = strings.Replace(uri, "[PG_DB]", cfg.Database, 1)
-		}
-		return uri, nil
+	ssl := cfg.SSLMode
+	if ssl == "" {
+		ssl = "disable"
 	}
 
-	user := cfg.User
-	password := cfg.Password
-
+	var dsn string
 	if strings.TrimSpace(cfg.EncryptedBasicAuth) != "" {
 		var secretKey, iv string
 		if len(vaultKeys) >= 2 {
 			secretKey, iv = vaultKeys[0], vaultKeys[1]
 		}
 		if secretKey == "" || iv == "" {
-			return "", errors.New("POSTGRES_DATABASE_BASICAUTH provided but secret key or IV is missing")
+			return "", errors.New("postgres basicAuth provided but secret key or IV is missing")
 		}
 
 		u, p, err := crypto.DecodeEncryptedBasicAuth(cfg.EncryptedBasicAuth, secretKey, iv)
 		if err != nil {
-			return "", fmt.Errorf("failed to decode POSTGRES_DATABASE_BASICAUTH: %w", err)
+			return "", fmt.Errorf("failed to decode postgres basicAuth: %w", err)
 		}
-		user = u
-		password = p
+		dsn = fmt.Sprintf("host=%s port=%d user=%s password=%s dbname=%s sslmode=%s",
+			cfg.Host, cfg.Port, u, p, cfg.Database, ssl)
+	} else {
+		dsn = fmt.Sprintf("host=%s port=%d dbname=%s sslmode=%s",
+			cfg.Host, cfg.Port, cfg.Database, ssl)
 	}
 
-	ssl := cfg.SSLMode
-	if ssl == "" {
-		ssl = "disable"
-	}
-
-	dsn := fmt.Sprintf("host=%s port=%d user=%s password=%s dbname=%s sslmode=%s",
-		cfg.Host, cfg.Port, user, password, cfg.Database, ssl)
 	if cfg.Options != "" {
 		dsn += " " + cfg.Options
 	}

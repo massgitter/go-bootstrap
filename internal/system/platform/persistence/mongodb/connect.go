@@ -23,30 +23,10 @@ type Client struct {
 	database string
 }
 
-// BuildMongoURI constructs a MongoDB connection URI using either direct cfg.URI,
-// or by decoding cfg.EncryptedBasicAuth and combining host, port, db, and options.
+// BuildMongoURI constructs a MongoDB connection URI dynamically.
+// If EncryptedBasicAuth is provided, it decrypts credentials using vaultKeys (secretKey, iv).
+// If EncryptedBasicAuth is empty, it constructs an unauthenticated connection URI.
 func BuildMongoURI(cfg config.MongoConfig, vaultKeys ...string) (string, error) {
-	if strings.TrimSpace(cfg.URI) != "" {
-		return strings.TrimSpace(cfg.URI), nil
-	}
-
-	if strings.TrimSpace(cfg.EncryptedBasicAuth) == "" {
-		return "", errors.New("MONGODB_BASICAUTH is missing from configuration")
-	}
-
-	var secretKey, iv string
-	if len(vaultKeys) >= 2 {
-		secretKey, iv = vaultKeys[0], vaultKeys[1]
-	}
-	if secretKey == "" || iv == "" {
-		return "", errors.New("MONGODB_BASICAUTH provided but secret key or IV is missing")
-	}
-
-	username, password, err := crypto.DecodeEncryptedBasicAuth(cfg.EncryptedBasicAuth, secretKey, iv)
-	if err != nil {
-		return "", fmt.Errorf("failed to decode MONGODB_BASICAUTH: %w", err)
-	}
-
 	host := strings.TrimSpace(cfg.Host)
 	port := strings.TrimSpace(cfg.Port)
 	dbName := strings.TrimSpace(cfg.Database)
@@ -57,12 +37,30 @@ func BuildMongoURI(cfg config.MongoConfig, vaultKeys ...string) (string, error) 
 		return "", errors.New("mongo host and database name are required")
 	}
 
-	uri := fmt.Sprintf(
-		"mongodb://%s:%s@%s",
-		url.QueryEscape(username),
-		url.QueryEscape(password),
-		host,
-	)
+	var uri string
+	if strings.TrimSpace(cfg.EncryptedBasicAuth) != "" {
+		var secretKey, iv string
+		if len(vaultKeys) >= 2 {
+			secretKey, iv = vaultKeys[0], vaultKeys[1]
+		}
+		if secretKey == "" || iv == "" {
+			return "", errors.New("mongo basicAuth provided but secret key or IV is missing")
+		}
+
+		username, password, err := crypto.DecodeEncryptedBasicAuth(cfg.EncryptedBasicAuth, secretKey, iv)
+		if err != nil {
+			return "", fmt.Errorf("failed to decode mongo basicAuth: %w", err)
+		}
+
+		uri = fmt.Sprintf(
+			"mongodb://%s:%s@%s",
+			url.QueryEscape(username),
+			url.QueryEscape(password),
+			host,
+		)
+	} else {
+		uri = fmt.Sprintf("mongodb://%s", host)
+	}
 
 	if !strings.Contains(host, ",") && port != "" {
 		uri += ":" + port

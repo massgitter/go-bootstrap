@@ -232,7 +232,6 @@ func (h HTTPConfig) LogValue() slog.Value {
 }
 
 type MongoConfig struct {
-	URI                    string        `mapstructure:"uri"`
 	Database               string        `mapstructure:"database"`
 	Host                   string        `mapstructure:"host"`
 	Port                   string        `mapstructure:"port"`
@@ -249,14 +248,12 @@ type MongoConfig struct {
 
 func (m MongoConfig) Redacted() MongoConfig {
 	redacted := m
-	redacted.URI = MaskURI(m.URI)
 	redacted.EncryptedBasicAuth = MaskSecret(m.EncryptedBasicAuth)
 	return redacted
 }
 
 func (m MongoConfig) LogValue() slog.Value {
 	return slog.GroupValue(
-		slog.String("uri", MaskURI(m.URI)),
 		slog.String("database", m.Database),
 		slog.String("host", m.Host),
 		slog.String("port", m.Port),
@@ -375,11 +372,8 @@ type MemoryConfig struct {
 }
 
 type PostgresConfig struct {
-	URI                string        `mapstructure:"uri"`
 	Host               string        `mapstructure:"host"`
 	Port               int           `mapstructure:"port"`
-	User               string        `mapstructure:"user"`
-	Password           string        `mapstructure:"password"`
 	Database           string        `mapstructure:"database"`
 	SSLMode            string        `mapstructure:"sslMode"`
 	EncryptedBasicAuth string        `mapstructure:"basicAuth"`
@@ -391,19 +385,12 @@ type PostgresConfig struct {
 }
 
 func (p PostgresConfig) DSN() string {
-	if p.URI != "" {
-		uri := p.URI
-		if p.Database != "" {
-			uri = strings.Replace(uri, "[PG_DB]", p.Database, 1)
-		}
-		return uri
-	}
 	ssl := p.SSLMode
 	if ssl == "" {
 		ssl = "disable"
 	}
-	dsn := fmt.Sprintf("host=%s port=%d user=%s password=%s dbname=%s sslmode=%s",
-		p.Host, p.Port, p.User, p.Password, p.Database, ssl)
+	dsn := fmt.Sprintf("host=%s port=%d dbname=%s sslmode=%s",
+		p.Host, p.Port, p.Database, ssl)
 	if p.Options != "" {
 		dsn += " " + p.Options
 	}
@@ -412,19 +399,14 @@ func (p PostgresConfig) DSN() string {
 
 func (p PostgresConfig) Redacted() PostgresConfig {
 	redacted := p
-	redacted.URI = MaskURI(p.URI)
-	redacted.Password = MaskSecret(p.Password)
 	redacted.EncryptedBasicAuth = MaskSecret(p.EncryptedBasicAuth)
 	return redacted
 }
 
 func (p PostgresConfig) LogValue() slog.Value {
 	return slog.GroupValue(
-		slog.String("uri", MaskURI(p.URI)),
 		slog.String("host", p.Host),
 		slog.Int("port", p.Port),
-		slog.String("user", p.User),
-		slog.String("password", MaskSecret(p.Password)),
 		slog.String("database", p.Database),
 		slog.String("sslMode", p.SSLMode),
 		slog.String("basicAuth", MaskSecret(p.EncryptedBasicAuth)),
@@ -561,8 +543,8 @@ func (c Config) Validate() error {
 	if c.HTTP.ReadTimeout <= 0 || c.HTTP.WriteTimeout <= 0 || c.HTTP.IdleTimeout <= 0 || c.HTTP.ReadHeaderTimeout <= 0 {
 		problems = append(problems, "http timeouts must be greater than zero")
 	}
-	if strings.TrimSpace(c.Mongo.URI) == "" && strings.TrimSpace(c.Mongo.Host) == "" {
-		problems = append(problems, "mongo uri or host must not be empty")
+	if strings.TrimSpace(c.Mongo.Host) == "" {
+		problems = append(problems, "mongo host must not be empty")
 	}
 	if strings.TrimSpace(c.Mongo.Database) == "" {
 		problems = append(problems, "mongo database must not be empty")
@@ -604,19 +586,14 @@ func (c Config) Validate() error {
 		}
 	}
 
-	if strings.TrimSpace(c.Postgres.URI) == "" {
-		if strings.TrimSpace(c.Postgres.Host) == "" {
-			problems = append(problems, "postgres.host must be set when uri is not provided")
-		}
-		if c.Postgres.Port <= 0 {
-			problems = append(problems, "postgres.port must be positive when uri is not provided")
-		}
-		if strings.TrimSpace(c.Postgres.User) == "" && strings.TrimSpace(c.Postgres.EncryptedBasicAuth) == "" {
-			problems = append(problems, "postgres.user or postgres.encryptedBasicAuth must be set when uri is not provided")
-		}
-		if strings.TrimSpace(c.Postgres.Database) == "" {
-			problems = append(problems, "postgres.database must be set when uri is not provided")
-		}
+	if strings.TrimSpace(c.Postgres.Host) == "" {
+		problems = append(problems, "postgres.host must be set")
+	}
+	if c.Postgres.Port <= 0 {
+		problems = append(problems, "postgres.port must be positive")
+	}
+	if strings.TrimSpace(c.Postgres.Database) == "" {
+		problems = append(problems, "postgres.database must be set")
 	}
 
 	if len(problems) > 0 {
@@ -673,13 +650,18 @@ func applyDefaults(c *Config) {
 	}
 
 	// Mongo Defaults
-	c.Mongo.URI = strings.TrimSpace(c.Mongo.URI)
 	c.Mongo.Database = strings.TrimSpace(c.Mongo.Database)
 	c.Mongo.Host = strings.TrimSpace(c.Mongo.Host)
 	c.Mongo.Port = strings.TrimSpace(c.Mongo.Port)
 	c.Mongo.EncryptedBasicAuth = strings.TrimSpace(c.Mongo.EncryptedBasicAuth)
 	c.Mongo.AuthSource = strings.TrimSpace(c.Mongo.AuthSource)
 	c.Mongo.Options = strings.TrimSpace(c.Mongo.Options)
+	if c.Mongo.Host == "" {
+		c.Mongo.Host = "localhost"
+	}
+	if c.Mongo.Port == "" {
+		c.Mongo.Port = "27017"
+	}
 	if c.Mongo.ConnectTimeout == 0 {
 		c.Mongo.ConnectTimeout = 10 * time.Second
 	}
@@ -709,13 +691,14 @@ func applyDefaults(c *Config) {
 	}
 
 	// Postgres Defaults
-	c.Postgres.URI = strings.TrimSpace(c.Postgres.URI)
 	c.Postgres.Host = strings.TrimSpace(c.Postgres.Host)
-	c.Postgres.User = strings.TrimSpace(c.Postgres.User)
 	c.Postgres.Database = strings.TrimSpace(c.Postgres.Database)
 	c.Postgres.SSLMode = strings.TrimSpace(c.Postgres.SSLMode)
 	c.Postgres.EncryptedBasicAuth = strings.TrimSpace(c.Postgres.EncryptedBasicAuth)
 	c.Postgres.Options = strings.TrimSpace(c.Postgres.Options)
+	if c.Postgres.Host == "" {
+		c.Postgres.Host = "localhost"
+	}
 	if c.Postgres.Port == 0 {
 		c.Postgres.Port = 5432
 	}

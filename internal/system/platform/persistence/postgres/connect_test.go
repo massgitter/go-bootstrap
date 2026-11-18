@@ -28,12 +28,10 @@ func TestBuildPostgresDSN(t *testing.T) {
 	key := "01234567890123456789012345678901"
 	iv := "012345678901"
 
-	// Plaintext config
+	// Unauthenticated config
 	cfg := config.PostgresConfig{
 		Host:     "localhost",
 		Port:     5432,
-		User:     "pguser",
-		Password: "pgpassword",
 		Database: "superapp_db",
 		SSLMode:  "disable",
 	}
@@ -41,7 +39,7 @@ func TestBuildPostgresDSN(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	expected := "host=localhost port=5432 user=pguser password=pgpassword dbname=superapp_db sslmode=disable"
+	expected := "host=localhost port=5432 dbname=superapp_db sslmode=disable"
 	if dsn != expected {
 		t.Fatalf("expected %q, got %q", expected, dsn)
 	}
@@ -67,19 +65,5 @@ func TestBuildPostgresDSN(t *testing.T) {
 	expectedEnc := "host=pg-cluster port=5433 user=vaultuser password=vaultpass123 dbname=cards_db sslmode=require connect_timeout=10"
 	if encDSN != expectedEnc {
 		t.Fatalf("expected %q, got %q", expectedEnc, encDSN)
-	}
-
-	// URI with [PG_DB] template replacement (superap-cards-ms style)
-	uriCfg := config.PostgresConfig{
-		URI:      "postgresql://pgadmin:pgsecret@10.10.10.1:5432/[PG_DB]?sslmode=disable",
-		Database: "mastercard_prod_db",
-	}
-	uriDSN, err := BuildPostgresDSN(uriCfg)
-	if err != nil {
-		t.Fatalf("BuildPostgresDSN with URI failed: %v", err)
-	}
-	expectedURI := "postgresql://pgadmin:pgsecret@10.10.10.1:5432/mastercard_prod_db?sslmode=disable"
-	if uriDSN != expectedURI {
-		t.Fatalf("expected %q, got %q", expectedURI, uriDSN)
 	}
 }
