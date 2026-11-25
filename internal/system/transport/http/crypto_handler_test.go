@@ -46,10 +46,13 @@ func TestCryptoHandler_EncryptAndDecryptBasicAuth(t *testing.T) {
 		t.Fatalf("expected status 200, got %d, body: %s", rec.Code, rec.Body.String())
 	}
 
-	var encResp EncryptBasicAuthResponse
-	if err := json.NewDecoder(rec.Body).Decode(&encResp); err != nil {
+	var encEnvelope struct {
+		Data EncryptBasicAuthResponse `json:"data"`
+	}
+	if err := json.NewDecoder(rec.Body).Decode(&encEnvelope); err != nil {
 		t.Fatalf("failed to decode response: %v", err)
 	}
+	encResp := encEnvelope.Data
 
 	if encResp.EncryptedData == "" {
 		t.Fatalf("expected non-empty encryptedData")
@@ -75,10 +78,13 @@ func TestCryptoHandler_EncryptAndDecryptBasicAuth(t *testing.T) {
 		t.Fatalf("expected status 200, got %d, body: %s", decRec.Code, decRec.Body.String())
 	}
 
-	var decResp DecryptBasicAuthResponse
-	if err := json.NewDecoder(decRec.Body).Decode(&decResp); err != nil {
+	var decEnvelope struct {
+		Data DecryptBasicAuthResponse `json:"data"`
+	}
+	if err := json.NewDecoder(decRec.Body).Decode(&decEnvelope); err != nil {
 		t.Fatalf("failed to decode decrypt response: %v", err)
 	}
+	decResp := decEnvelope.Data
 
 	if decResp.Username != username || decResp.Password != password {
 		t.Errorf("decrypted credentials mismatch: got %s:%s, want %s:%s", decResp.Username, decResp.Password, username, password)
@@ -112,10 +118,13 @@ func TestCryptoHandler_CustomKeysOverride(t *testing.T) {
 		t.Fatalf("expected status 200, got %d, body: %s", rec.Code, rec.Body.String())
 	}
 
-	var encResp EncryptBasicAuthResponse
-	if err := json.NewDecoder(rec.Body).Decode(&encResp); err != nil {
+	var encEnvelope struct {
+		Data EncryptBasicAuthResponse `json:"data"`
+	}
+	if err := json.NewDecoder(rec.Body).Decode(&encEnvelope); err != nil {
 		t.Fatalf("failed to decode response: %v", err)
 	}
+	encResp := encEnvelope.Data
 
 	// Verify using platform crypto decrypt directly
 	u, p, err := crypto.DecryptBasicAuth(encResp.EncryptedData, customKey, customIV)

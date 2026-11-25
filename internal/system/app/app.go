@@ -72,16 +72,18 @@ func (a *App) VerifyInfrastructureConnections(ctx context.Context) error {
 	checkCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	// 1. Verify PostgreSQL connection
-	if a.dependencies.Postgres == nil {
-		return errors.New("postgresql connection is not initialized")
-	}
-	sqlDB, err := a.dependencies.Postgres.DB()
-	if err != nil {
-		return fmt.Errorf("postgresql get sql.DB: %w", err)
-	}
-	if err := sqlDB.PingContext(checkCtx); err != nil {
-		return fmt.Errorf("postgresql connection not established (ping failed): %w", err)
+	// 1. Verify PostgreSQL connection (when enabled)
+	if a.config.App.PostgresEnabled {
+		if a.dependencies.Postgres == nil {
+			return errors.New("postgresql connection is not initialized")
+		}
+		sqlDB, err := a.dependencies.Postgres.DB()
+		if err != nil {
+			return fmt.Errorf("postgresql get sql.DB: %w", err)
+		}
+		if err := sqlDB.PingContext(checkCtx); err != nil {
+			return fmt.Errorf("postgresql connection not established (ping failed): %w", err)
+		}
 	}
 
 	// 2. Verify Redis connection
@@ -92,18 +94,20 @@ func (a *App) VerifyInfrastructureConnections(ctx context.Context) error {
 		return fmt.Errorf("redis connection not established (ping failed): %w", err)
 	}
 
-	// 3. Verify MongoDB connection
-	if a.dependencies.Mongo == nil {
-		return errors.New("mongodb connection is not initialized")
-	}
-	if err := a.dependencies.Mongo.PingContext(checkCtx); err != nil {
-		return fmt.Errorf("mongodb connection not established (ping failed): %w", err)
+	// 3. Verify MongoDB connection (when enabled)
+	if a.config.App.MongoEnabled {
+		if a.dependencies.Mongo == nil {
+			return errors.New("mongodb connection is not initialized")
+		}
+		if err := a.dependencies.Mongo.PingContext(checkCtx); err != nil {
+			return fmt.Errorf("mongodb connection not established (ping failed): %w", err)
+		}
 	}
 
 	a.logger.Info("infrastructure connections verified successfully",
-		"postgres", "connected",
+		"postgres", a.config.App.PostgresEnabled,
 		"redis", "connected",
-		"mongodb", "connected",
+		"mongodb", a.config.App.MongoEnabled,
 	)
 	return nil
 }

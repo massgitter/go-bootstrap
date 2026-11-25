@@ -77,22 +77,26 @@ func BootstrapInfrastructureDependencies(ctx context.Context, cfg config.Config,
 	}
 
 	// 1. Connect MongoDB
-	client, err := mongodb.Connect(ctx, cfg.Mongo, cfg.Crypto.PWDSecretKey, cfg.Crypto.PWDiv)
-	if err != nil {
-		return RuntimeDependencies{}, fmt.Errorf("bootstrap mongodb: %w", err)
+	if cfg.App.MongoEnabled {
+		client, err := mongodb.Connect(ctx, cfg.Mongo, cfg.App.MongoDatabase, cfg.Crypto.PWDSecretKey, cfg.Crypto.PWDiv)
+		if err != nil {
+			return RuntimeDependencies{}, fmt.Errorf("bootstrap mongodb: %w", err)
+		}
+		deps.Mongo = client
+		deps.ShutdownFunc = append(deps.ShutdownFunc, client.Close)
 	}
-	deps.Mongo = client
-	deps.ShutdownFunc = append(deps.ShutdownFunc, client.Close)
 
 	// 2. Connect PostgreSQL
-	pgDB, err := postgres.Open(ctx, cfg.Postgres, nil, cfg.Crypto.PWDSecretKey, cfg.Crypto.PWDiv)
-	if err != nil {
-		return RuntimeDependencies{}, fmt.Errorf("bootstrap postgres: %w", err)
+	if cfg.App.PostgresEnabled {
+		pgDB, err := postgres.Open(ctx, cfg.Postgres, cfg.App.PostgresDatabase, nil, cfg.Crypto.PWDSecretKey, cfg.Crypto.PWDiv)
+		if err != nil {
+			return RuntimeDependencies{}, fmt.Errorf("bootstrap postgres: %w", err)
+		}
+		deps.Postgres = pgDB
+		deps.ShutdownFunc = append(deps.ShutdownFunc, func(context.Context) error {
+			return postgres.Close(pgDB)
+		})
 	}
-	deps.Postgres = pgDB
-	deps.ShutdownFunc = append(deps.ShutdownFunc, func(context.Context) error {
-		return postgres.Close(pgDB)
-	})
 
 	// 3. Connect Redis
 	redisClient, err := rediscache.Connect(ctx, cfg.Cache.Redis, cfg.Crypto.PWDSecretKey, cfg.Crypto.PWDiv)
@@ -125,10 +129,7 @@ func BootstrapInfrastructureDependencies(ctx context.Context, cfg config.Config,
 	}
 
 	// 7. SMS & Notification Gateway
-	smsURL := cfg.DashenSMSURL
-	if smsURL == "" {
-		smsURL = cfg.SMS.URL
-	}
+	smsURL := cfg.SMS.URL
 	if smsURL == "" {
 		smsURL = cfg.SMS.DashenSMSURL
 	}

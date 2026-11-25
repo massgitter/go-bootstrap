@@ -111,9 +111,12 @@ func TestItemHTTPHandler(t *testing.T) {
 		t.Fatalf("expected 201 Created, got %d", resp.StatusCode)
 	}
 
-	var created itemResponse
-	json.NewDecoder(resp.Body).Decode(&created)
+	var createdEnvelope struct {
+		Data itemResponse `json:"data"`
+	}
+	json.NewDecoder(resp.Body).Decode(&createdEnvelope)
 	resp.Body.Close()
+	created := createdEnvelope.Data
 	if created.ID != "item-123" || created.Title != "Chair" {
 		t.Fatalf("unexpected created response: %+v", created)
 	}

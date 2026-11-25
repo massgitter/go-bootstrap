@@ -46,9 +46,9 @@ func BasicAuth(cfg BasicAuthConfig, devBypass bool) (func(http.Handler) http.Han
 			user, pass, ok := r.BasicAuth()
 			if !ok || !constantTimeEquals(user, username) || !constantTimeEquals(pass, password) {
 				w.Header().Set("WWW-Authenticate", `Basic realm="Restricted"`)
-				httpx.WriteJSON(w, r, http.StatusUnauthorized, map[string]string{
-					"code":    "UNAUTHORIZED",
-					"message": "Unauthorized",
+				httpx.WriteJSON(w, r, http.StatusUnauthorized, httpx.APIError{
+					Code:    "UNAUTHORIZED",
+					Message: "Unauthorized",
 				})
 				return
 			}

@@ -17,11 +17,10 @@ func TestBuildMongoURI(t *testing.T) {
 
 	// Unauthenticated URI
 	unauthCfg := config.MongoConfig{
-		Host:     "localhost",
-		Port:     "27017",
-		Database: "my_db",
+		Host: "localhost",
+		Port: "27017",
 	}
-	uri, err := BuildMongoURI(unauthCfg)
+	uri, err := BuildMongoURI(unauthCfg, "my_db")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -38,14 +37,13 @@ func TestBuildMongoURI(t *testing.T) {
 	cfg := config.MongoConfig{
 		Host:               "mongo-host",
 		Port:               "27018",
-		Database:           "cards_db",
 		AuthSource:         "admin",
 		Options:            "replicaSet=rs0&tls=true",
 		EncryptedBasicAuth: encrypted,
 		ConnectTimeout:     10 * time.Second,
 	}
 
-	uri, err = BuildMongoURI(cfg, key, iv)
+	uri, err = BuildMongoURI(cfg, "cards_db", key, iv)
 	if err != nil {
 		t.Fatalf("BuildMongoURI failed: %v", err)
 	}

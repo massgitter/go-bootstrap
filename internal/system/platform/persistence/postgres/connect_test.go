@@ -30,12 +30,11 @@ func TestBuildPostgresDSN(t *testing.T) {
 
 	// Unauthenticated config
 	cfg := config.PostgresConfig{
-		Host:     "localhost",
-		Port:     5432,
-		Database: "superapp_db",
-		SSLMode:  "disable",
+		Host:    "localhost",
+		Port:    5432,
+		SSLMode: "disable",
 	}
-	dsn, err := BuildPostgresDSN(cfg)
+	dsn, err := BuildPostgresDSN(cfg, "superapp_db")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -52,13 +51,12 @@ func TestBuildPostgresDSN(t *testing.T) {
 	encCfg := config.PostgresConfig{
 		Host:               "pg-cluster",
 		Port:               5433,
-		Database:           "cards_db",
 		SSLMode:            "require",
 		Options:            "connect_timeout=10",
 		EncryptedBasicAuth: encrypted,
 	}
 
-	encDSN, err := BuildPostgresDSN(encCfg, key, iv)
+	encDSN, err := BuildPostgresDSN(encCfg, "cards_db", key, iv)
 	if err != nil {
 		t.Fatalf("BuildPostgresDSN with encrypted auth failed: %v", err)
 	}

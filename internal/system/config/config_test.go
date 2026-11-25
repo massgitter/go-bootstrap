@@ -27,13 +27,17 @@ func TestConfigValidation(t *testing.T) {
 		},
 		Mongo: MongoConfig{
 			Host:           "localhost",
-			Database:       "test_db",
 			ConnectTimeout: 5 * time.Second,
 		},
 		Postgres: PostgresConfig{
-			Host:     "localhost",
-			Port:     5432,
-			Database: "superapp",
+			Host: "localhost",
+			Port: 5432,
+		},
+		App: AppConfig{
+			PostgresEnabled:  true,
+			MongoEnabled:     true,
+			PostgresDatabase: "superapp",
+			MongoDatabase:    "test_db",
 		},
 		Cache: CacheConfig{
 			Redis: RedisConfig{
@@ -55,15 +59,23 @@ func TestConfigValidation(t *testing.T) {
 	}
 
 	// Test Postgres DSN
-	if dsn := cfg.Postgres.DSN(); dsn != "host=localhost port=5432 dbname=superapp sslmode=disable" {
+	if dsn := cfg.Postgres.DSN(cfg.App.PostgresDatabase); dsn != "host=localhost port=5432 dbname=superapp sslmode=disable" {
 		t.Fatalf("unexpected DSN output: %s", dsn)
 	}
 
 	cfg.Postgres.Host = ""
 	if err := cfg.Validate(); err == nil {
-		t.Fatal("expected error on empty postgres host, got nil")
+		t.Fatal("expected error on empty postgres host when postgres enabled, got nil")
 	}
 	cfg.Postgres.Host = "localhost"
+
+	// When PostgresEnabled is false, empty postgres host MUST NOT cause an error
+	cfgPostgresDisabled := cfg
+	cfgPostgresDisabled.App.PostgresEnabled = false
+	cfgPostgresDisabled.Postgres.Host = ""
+	if err := cfgPostgresDisabled.Validate(); err != nil {
+		t.Fatalf("expected valid config when postgres disabled, got error: %v", err)
+	}
 
 	cfg.Cache.Redis.Address = ""
 	if err := cfg.Validate(); err == nil {
@@ -189,8 +201,8 @@ func TestLoadCleanVaultConfig(t *testing.T) {
 	if cfg.Postgres.Host != "postgres.bank.internal" {
 		t.Errorf("expected Postgres host 'postgres.bank.internal', got %s", cfg.Postgres.Host)
 	}
-	if cfg.Postgres.Database != "prod_pg_db" {
-		t.Errorf("expected Postgres db 'prod_pg_db', got %s", cfg.Postgres.Database)
+	if cfg.App.PostgresDatabase != "prod_pg_db" {
+		t.Errorf("expected Postgres db 'prod_pg_db', got %s", cfg.App.PostgresDatabase)
 	}
 	if cfg.Postgres.EncryptedBasicAuth != "enc-pg-auth.tag" {
 		t.Errorf("expected Postgres basicAuth 'enc-pg-auth.tag', got %s", cfg.Postgres.EncryptedBasicAuth)
@@ -277,8 +289,8 @@ func TestMapstructureDecode(t *testing.T) {
 		t.Fatalf("Decode failed: %v", err)
 	}
 
-	if cfg.Mongo.Database != "prod_mongo_db" {
-		t.Errorf("expected Mongo.Database 'prod_mongo_db', got %s", cfg.Mongo.Database)
+	if cfg.App.MongoDatabase != "prod_mongo_db" {
+		t.Errorf("expected Mongo.Database 'prod_mongo_db', got %s", cfg.App.MongoDatabase)
 	}
 	if cfg.Mongo.Host != "mongo.bank.internal" {
 		t.Errorf("expected Mongo.Host 'mongo.bank.internal', got %s", cfg.Mongo.Host)
@@ -289,8 +301,8 @@ func TestMapstructureDecode(t *testing.T) {
 	if cfg.Mongo.EncryptedBasicAuth != "mongo_cipher.tag" {
 		t.Errorf("expected Mongo.EncryptedBasicAuth 'mongo_cipher.tag', got %s", cfg.Mongo.EncryptedBasicAuth)
 	}
-	if cfg.Postgres.Database != "prod_pg_db" {
-		t.Errorf("expected Postgres.Database 'prod_pg_db', got %s", cfg.Postgres.Database)
+	if cfg.App.PostgresDatabase != "prod_pg_db" {
+		t.Errorf("expected Postgres.Database 'prod_pg_db', got %s", cfg.App.PostgresDatabase)
 	}
 	if cfg.Postgres.Host != "pg.bank.internal" || cfg.Postgres.Port != 5432 {
 		t.Errorf("expected Postgres host:port pg.bank.internal:5432, got %s:%d", cfg.Postgres.Host, cfg.Postgres.Port)
@@ -413,8 +425,8 @@ func TestLoadGroupedHuluCoreApiVaultFormat(t *testing.T) {
 	if cfg.HTTP.RateLimitPerMinute != 600 {
 		t.Errorf("expected RateLimitPerMinute 600, got %d", cfg.HTTP.RateLimitPerMinute)
 	}
-	if cfg.Mongo.Database != "hulu_core" {
-		t.Errorf("expected Mongo.Database 'hulu_core', got %s", cfg.Mongo.Database)
+	if cfg.App.MongoDatabase != "hulu_core" {
+		t.Errorf("expected Mongo.Database 'hulu_core', got %s", cfg.App.MongoDatabase)
 	}
 	if cfg.Mongo.Host != "localhost" {
 		t.Errorf("expected Mongo.Host 'localhost', got %s", cfg.Mongo.Host)
@@ -527,14 +539,16 @@ func TestSensitiveValueRedaction(t *testing.T) {
 		Mongo: MongoConfig{
 			Host:               "localhost",
 			Port:               "27017",
-			Database:           "app_db",
 			EncryptedBasicAuth: "encrypted-mongo-basicauth-token",
 		},
 		Postgres: PostgresConfig{
 			Host:               "localhost",
 			Port:               5432,
-			Database:           "app_db",
 			EncryptedBasicAuth: "encrypted-pg-basicauth-token",
+		},
+		App: AppConfig{
+			PostgresDatabase: "app_db",
+			MongoDatabase:    "app_db",
 		},
 		Auth: AuthConfig{
 			JWTSecret:          "raw-jwt-secret-key-32-chars-long!",
@@ -645,9 +659,6 @@ func TestSMSConfigRouting(t *testing.T) {
 	}
 
 	normalized := normalizeConfigInput(dotEnv)
-	if normalized["DASHEN_SMS_URL"] != "http://sms.bank.internal:8080" {
-		t.Errorf("expected root DASHEN_SMS_URL 'http://sms.bank.internal:8080', got %v", normalized["DASHEN_SMS_URL"])
-	}
 
 	smsMap, ok := normalized["sms"].(map[string]any)
 	if !ok {
@@ -662,7 +673,7 @@ func TestSMSConfigRouting(t *testing.T) {
 	}
 }
 
-func TestDashenSMSURLDirectDecodingAndRedaction(t *testing.T) {
+func TestSMSURLDirectDecodingAndRedaction(t *testing.T) {
 	vaultData := map[string]any{
 		"DASHEN_SMS_URL": "http://soapuser:secretpass@soaprequest-service.uat.svc.cluster.local/v2.0/chatbirrapi/soap",
 	}
@@ -683,19 +694,16 @@ func TestDashenSMSURLDirectDecodingAndRedaction(t *testing.T) {
 
 	applyDefaults(&cfg)
 
-	if !strings.Contains(cfg.DashenSMSURL, "soaprequest-service") {
-		t.Fatalf("expected DashenSMSURL to contain soaprequest-service, got: %s", cfg.DashenSMSURL)
-	}
-	if cfg.SMS.URL != cfg.DashenSMSURL {
-		t.Errorf("expected SMS.URL to match DashenSMSURL (%s), got: %s", cfg.DashenSMSURL, cfg.SMS.URL)
+	if !strings.Contains(cfg.SMS.URL, "soaprequest-service") {
+		t.Fatalf("expected SMS.URL to contain soaprequest-service, got: %s", cfg.SMS.URL)
 	}
 
 	redacted := cfg.Redacted()
-	if strings.Contains(redacted.DashenSMSURL, "secretpass") {
-		t.Errorf("expected sensitive password in DashenSMSURL to be redacted, got: %s", redacted.DashenSMSURL)
+	if strings.Contains(redacted.SMS.URL, "secretpass") {
+		t.Errorf("expected sensitive password in SMS.URL to be redacted, got: %s", redacted.SMS.URL)
 	}
-	if !strings.Contains(redacted.DashenSMSURL, "******") {
-		t.Errorf("expected '******' in redacted DashenSMSURL, got: %s", redacted.DashenSMSURL)
+	if !strings.Contains(redacted.SMS.URL, "******") {
+		t.Errorf("expected '******' in redacted SMS.URL, got: %s", redacted.SMS.URL)
 	}
 }
 
@@ -816,7 +824,9 @@ func TestConfigBasePathStructRouting(t *testing.T) {
 
 func TestCamelCaseMapstructure(t *testing.T) {
 	input := map[string]any{
-		"dashenSmsUrl": "http://sms.bank.internal:8080",
+		"sms": map[string]any{
+			"url": "http://sms.bank.internal:8080",
+		},
 		"cache": map[string]any{
 			"memory": map[string]any{
 				"defaultTtl": "10m",
@@ -831,11 +841,100 @@ func TestCamelCaseMapstructure(t *testing.T) {
 	}
 	applyDefaults(&cfg)
 
-	if cfg.DashenSMSURL != "http://sms.bank.internal:8080" {
-		t.Errorf("expected DashenSMSURL 'http://sms.bank.internal:8080', got %q", cfg.DashenSMSURL)
+	if cfg.SMS.URL != "http://sms.bank.internal:8080" {
+		t.Errorf("expected SMS.URL 'http://sms.bank.internal:8080', got %q", cfg.SMS.URL)
 	}
 	if cfg.Cache.Memory.DefaultTTL != 10*time.Minute {
 		t.Errorf("expected Cache.Memory.DefaultTTL 10m, got %v", cfg.Cache.Memory.DefaultTTL)
+	}
+}
+
+func TestAuthConfigCommonAttributes(t *testing.T) {
+	t.Run("nested auth config with common attributes", func(t *testing.T) {
+		input := map[string]any{
+			"auth": map[string]any{
+				"jwtSecret":          "my-jwt-secret-key-12345",
+				"sessionThreshold":   "15",
+				"tempSessionTimeout": "30",
+				"approveSecret":      "dGVzdC1hcHByb3ZlLXNlY3JldA==",
+			},
+		}
+
+		var cfg Config
+		if err := Decode(input, &cfg); err != nil {
+			t.Fatalf("failed to decode: %v", err)
+		}
+		applyDefaults(&cfg)
+
+		if cfg.Auth.SessionThreshold != "15" {
+			t.Errorf("expected SessionThreshold '15', got %q", cfg.Auth.SessionThreshold)
+		}
+		if cfg.Auth.TempSessionTimeout != "30" {
+			t.Errorf("expected TempSessionTimeout '30', got %q", cfg.Auth.TempSessionTimeout)
+		}
+		if cfg.Auth.ApproveSecret != "dGVzdC1hcHByb3ZlLXNlY3JldA==" {
+			t.Errorf("expected ApproveSecret 'dGVzdC1hcHByb3ZlLXNlY3JldA==', got %q", cfg.Auth.ApproveSecret)
+		}
+
+		redacted := cfg.Redacted()
+		if redacted.Auth.ApproveSecret != RedactedPlaceholder {
+			t.Errorf("expected redacted ApproveSecret to be %q, got %q", RedactedPlaceholder, redacted.Auth.ApproveSecret)
+		}
+		if redacted.Auth.SessionThreshold != "15" {
+			t.Errorf("expected unmasked SessionThreshold '15', got %q", redacted.Auth.SessionThreshold)
+		}
+	})
+
+	t.Run("flat auth keys routing", func(t *testing.T) {
+		input := map[string]any{
+			"SESSION_THRESHOLD":   "20",
+			"_TEMPSESSIONTIMEOUT": "45",
+			"APPROVE_SECRET":      "dGVzdC1hcHByb3ZlLXNlY3JldC0y",
+		}
+
+		var cfg Config
+		if err := Decode(input, &cfg); err != nil {
+			t.Fatalf("failed to decode: %v", err)
+		}
+		applyDefaults(&cfg)
+
+		if cfg.Auth.SessionThreshold != "20" {
+			t.Errorf("expected SessionThreshold '20', got %q", cfg.Auth.SessionThreshold)
+		}
+		if cfg.Auth.TempSessionTimeout != "45" {
+			t.Errorf("expected TempSessionTimeout '45', got %q", cfg.Auth.TempSessionTimeout)
+		}
+		if cfg.Auth.ApproveSecret != "dGVzdC1hcHByb3ZlLXNlY3JldC0y" {
+			t.Errorf("expected ApproveSecret 'dGVzdC1hcHByb3ZlLXNlY3JldC0y', got %q", cfg.Auth.ApproveSecret)
+		}
+	})
+}
+
+func TestCryptoConfigKeys(t *testing.T) {
+	input := map[string]any{
+		"SERVER_PRIVATE_KEY": "0123456789abcdef0123456789abcdef",
+		"SERVER_PUBLIC_KEY":  "fedcba9876543210fedcba9876543210",
+	}
+
+	var cfg Config
+	if err := Decode(input, &cfg); err != nil {
+		t.Fatalf("failed to decode: %v", err)
+	}
+	applyDefaults(&cfg)
+
+	if cfg.Crypto.ServerPrivateKey != "0123456789abcdef0123456789abcdef" {
+		t.Errorf("expected ServerPrivateKey match, got %q", cfg.Crypto.ServerPrivateKey)
+	}
+	if cfg.Crypto.ServerPublicKey != "fedcba9876543210fedcba9876543210" {
+		t.Errorf("expected ServerPublicKey match, got %q", cfg.Crypto.ServerPublicKey)
+	}
+
+	redacted := cfg.Redacted()
+	if redacted.Crypto.ServerPrivateKey != RedactedPlaceholder {
+		t.Errorf("expected redacted ServerPrivateKey, got %q", redacted.Crypto.ServerPrivateKey)
+	}
+	if redacted.Crypto.ServerPublicKey != "fedcba9876543210fedcba9876543210" {
+		t.Errorf("expected unmasked ServerPublicKey, got %q", redacted.Crypto.ServerPublicKey)
 	}
 }
 
@@ -930,3 +1029,144 @@ func TestPushTokenConfig(t *testing.T) {
 		}
 	})
 }
+
+func TestServiceSpecificDatabaseConfig(t *testing.T) {
+	t.Run("decode nested app database section", func(t *testing.T) {
+		input := map[string]any{
+			"app": map[string]any{
+				"port":             "8080",
+				"servicePath":      "item",
+				"postgresDatabase": "app_pg_db",
+				"mongoDatabase":    "app_mongo_db",
+			},
+		}
+
+		normalized := normalizeConfigInput(input)
+		var cfg Config
+		if err := Decode(normalized, &cfg); err != nil {
+			t.Fatalf("failed to decode: %v", err)
+		}
+		applyDefaults(&cfg)
+
+		if cfg.App.PostgresDatabase != "app_pg_db" {
+			t.Errorf("expected App.PostgresDatabase 'app_pg_db', got %q", cfg.App.PostgresDatabase)
+		}
+		if cfg.App.MongoDatabase != "app_mongo_db" {
+			t.Errorf("expected App.MongoDatabase 'app_mongo_db', got %q", cfg.App.MongoDatabase)
+		}
+	})
+
+	t.Run("explicit postgresDatabase in app", func(t *testing.T) {
+		input := map[string]any{
+			"app": map[string]any{
+				"postgresDatabase": "explicit_pg_db",
+				"mongoDatabase":    "explicit_mongo_db",
+			},
+		}
+
+		normalized := normalizeConfigInput(input)
+		var cfg Config
+		if err := Decode(normalized, &cfg); err != nil {
+			t.Fatalf("failed to decode: %v", err)
+		}
+		applyDefaults(&cfg)
+
+		if cfg.App.PostgresDatabase != "explicit_pg_db" {
+			t.Errorf("expected App.PostgresDatabase 'explicit_pg_db', got %q", cfg.App.PostgresDatabase)
+		}
+		if cfg.App.MongoDatabase != "explicit_mongo_db" {
+			t.Errorf("expected App.MongoDatabase 'explicit_mongo_db', got %q", cfg.App.MongoDatabase)
+		}
+	})
+
+	t.Run("flat database env vars route to app and platform", func(t *testing.T) {
+		input := map[string]any{
+			"DATABASE_NAME":  "flat_pg_db",
+			"MONGO_DATABASE": "flat_mongo_db",
+		}
+
+		normalized := normalizeConfigInput(input)
+		var cfg Config
+		if err := Decode(normalized, &cfg); err != nil {
+			t.Fatalf("failed to decode: %v", err)
+		}
+		applyDefaults(&cfg)
+
+		if cfg.App.PostgresDatabase != "flat_pg_db" {
+			t.Errorf("expected App.PostgresDatabase 'flat_pg_db', got %q", cfg.App.PostgresDatabase)
+		}
+		if cfg.App.MongoDatabase != "flat_mongo_db" {
+			t.Errorf("expected App.MongoDatabase 'flat_mongo_db', got %q", cfg.App.MongoDatabase)
+		}
+	})
+
+	t.Run("service-specific and infrastructure enabled flags synchronization", func(t *testing.T) {
+		input := map[string]any{
+			"app": map[string]any{
+				"postgresEnabled": true,
+				"mongoEnabled":    false,
+			},
+		}
+
+		normalized := normalizeConfigInput(input)
+		var cfg Config
+		if err := Decode(normalized, &cfg); err != nil {
+			t.Fatalf("failed to decode: %v", err)
+		}
+		applyDefaults(&cfg)
+
+		if !cfg.App.PostgresEnabled {
+			t.Errorf("expected App.PostgresEnabled true, got false")
+		}
+		if cfg.App.MongoEnabled {
+			t.Errorf("expected App.MongoEnabled false, got true")
+		}
+	})
+
+	t.Run("legacy nested postgres.enabled and mongo.enabled routing to app", func(t *testing.T) {
+		input := map[string]any{
+			"postgres": map[string]any{
+				"enabled": true,
+			},
+			"mongo": map[string]any{
+				"enabled": false,
+			},
+		}
+
+		normalized := normalizeConfigInput(input)
+		var cfg Config
+		if err := Decode(normalized, &cfg); err != nil {
+			t.Fatalf("failed to decode: %v", err)
+		}
+		applyDefaults(&cfg)
+
+		if !cfg.App.PostgresEnabled {
+			t.Errorf("expected App.PostgresEnabled true normalized from postgres.enabled, got false")
+		}
+		if cfg.App.MongoEnabled {
+			t.Errorf("expected App.MongoEnabled false normalized from mongo.enabled, got true")
+		}
+	})
+
+	t.Run("flat environment variables for database enabled routing", func(t *testing.T) {
+		input := map[string]any{
+			"POSTGRES_ENABLED": "true",
+			"MONGO_ENABLED":    "true",
+		}
+
+		normalized := normalizeConfigInput(input)
+		var cfg Config
+		if err := Decode(normalized, &cfg); err != nil {
+			t.Fatalf("failed to decode: %v", err)
+		}
+		applyDefaults(&cfg)
+
+		if !cfg.App.PostgresEnabled {
+			t.Errorf("expected App.PostgresEnabled true, got false")
+		}
+		if !cfg.App.MongoEnabled {
+			t.Errorf("expected App.MongoEnabled true, got false")
+		}
+	})
+}
+

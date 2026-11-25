@@ -41,9 +41,9 @@ type Config struct {
 	BasicAuth       BasicAuthConfig `mapstructure:"basicAuth"`
 	Cache           CacheConfig     `mapstructure:"cache"`
 	Crypto          CryptoConfig    `mapstructure:"crypto"`
-	DashenSMSURL    string          `mapstructure:"dashenSmsUrl"`
 	SMS             SMSConfig       `mapstructure:"sms"`
 	PushToken       PushTokenConfig `mapstructure:"pushToken"`
+	App             AppConfig       `mapstructure:"app"`
 }
 
 const RedactedPlaceholder = "[REDACTED]"
@@ -80,8 +80,8 @@ func (c Config) Redacted() Config {
 	redacted.Cache = c.Cache.Redacted()
 	redacted.Crypto = c.Crypto.Redacted()
 	redacted.SMS = c.SMS.Redacted()
-	redacted.DashenSMSURL = MaskURI(c.DashenSMSURL)
 	redacted.PushToken = c.PushToken.Redacted()
+	redacted.App = c.App.Redacted()
 	return redacted
 }
 
@@ -97,9 +97,9 @@ func (c Config) LogValue() slog.Value {
 		slog.Any("basicAuth", c.BasicAuth),
 		slog.Any("cache", c.Cache),
 		slog.Any("crypto", c.Crypto),
-		slog.String("DASHEN_SMS_URL", MaskURI(c.DashenSMSURL)),
 		slog.Any("sms", c.SMS),
 		slog.Any("pushToken", c.PushToken),
+		slog.Any("app", c.App),
 	)
 }
 
@@ -235,7 +235,6 @@ func (h HTTPConfig) LogValue() slog.Value {
 }
 
 type MongoConfig struct {
-	Database               string        `mapstructure:"database"`
 	Host                   string        `mapstructure:"host"`
 	Port                   string        `mapstructure:"port"`
 	EncryptedBasicAuth     string        `mapstructure:"basicAuth"`
@@ -257,7 +256,6 @@ func (m MongoConfig) Redacted() MongoConfig {
 
 func (m MongoConfig) LogValue() slog.Value {
 	return slog.GroupValue(
-		slog.String("database", m.Database),
 		slog.String("host", m.Host),
 		slog.String("port", m.Port),
 		slog.String("basicAuth", MaskSecret(m.EncryptedBasicAuth)),
@@ -276,6 +274,9 @@ type AuthConfig struct {
 	AccessTokenTTL     time.Duration `mapstructure:"accessTokenTtl"`
 	RefreshTokenTTL    time.Duration `mapstructure:"refreshTokenTtl"`
 	InternalSyncSecret string        `mapstructure:"internalSyncSecret"`
+	SessionThreshold   string        `mapstructure:"sessionThreshold"`
+	TempSessionTimeout string        `mapstructure:"tempSessionTimeout"`
+	ApproveSecret      string        `mapstructure:"approveSecret"`
 }
 
 func (a AuthConfig) Redacted() AuthConfig {
@@ -284,6 +285,9 @@ func (a AuthConfig) Redacted() AuthConfig {
 		AccessTokenTTL:     a.AccessTokenTTL,
 		RefreshTokenTTL:    a.RefreshTokenTTL,
 		InternalSyncSecret: MaskSecret(a.InternalSyncSecret),
+		SessionThreshold:   a.SessionThreshold,
+		TempSessionTimeout: a.TempSessionTimeout,
+		ApproveSecret:      MaskSecret(a.ApproveSecret),
 	}
 }
 
@@ -293,6 +297,9 @@ func (a AuthConfig) LogValue() slog.Value {
 		slog.Duration("accessTokenTtl", a.AccessTokenTTL),
 		slog.Duration("refreshTokenTtl", a.RefreshTokenTTL),
 		slog.String("internalSyncSecret", MaskSecret(a.InternalSyncSecret)),
+		slog.String("sessionThreshold", a.SessionThreshold),
+		slog.String("tempSessionTimeout", a.TempSessionTimeout),
+		slog.String("approveSecret", MaskSecret(a.ApproveSecret)),
 	)
 }
 
@@ -377,7 +384,6 @@ type MemoryConfig struct {
 type PostgresConfig struct {
 	Host               string        `mapstructure:"host"`
 	Port               int           `mapstructure:"port"`
-	Database           string        `mapstructure:"database"`
 	SSLMode            string        `mapstructure:"sslMode"`
 	EncryptedBasicAuth string        `mapstructure:"basicAuth"`
 	Options            string        `mapstructure:"options"`
@@ -387,13 +393,23 @@ type PostgresConfig struct {
 	ConnMaxIdleTime    time.Duration `mapstructure:"connMaxIdleTime"`
 }
 
-func (p PostgresConfig) DSN() string {
+func (p PostgresConfig) DSN(databaseName ...string) string {
 	ssl := p.SSLMode
 	if ssl == "" {
 		ssl = "disable"
 	}
-	dsn := fmt.Sprintf("host=%s port=%d dbname=%s sslmode=%s",
-		p.Host, p.Port, p.Database, ssl)
+	dbName := ""
+	if len(databaseName) > 0 {
+		dbName = strings.TrimSpace(databaseName[0])
+	}
+	var dsn string
+	if dbName != "" {
+		dsn = fmt.Sprintf("host=%s port=%d dbname=%s sslmode=%s",
+			p.Host, p.Port, dbName, ssl)
+	} else {
+		dsn = fmt.Sprintf("host=%s port=%d sslmode=%s",
+			p.Host, p.Port, ssl)
+	}
 	if p.Options != "" {
 		dsn += " " + p.Options
 	}
@@ -410,7 +426,6 @@ func (p PostgresConfig) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.String("host", p.Host),
 		slog.Int("port", p.Port),
-		slog.String("database", p.Database),
 		slog.String("sslMode", p.SSLMode),
 		slog.String("basicAuth", MaskSecret(p.EncryptedBasicAuth)),
 		slog.String("options", p.Options),
@@ -422,14 +437,18 @@ func (p PostgresConfig) LogValue() slog.Value {
 }
 
 type CryptoConfig struct {
-	PWDSecretKey string `mapstructure:"pwdSecretKey"`
-	PWDiv        string `mapstructure:"pwdIv"`
+	PWDSecretKey     string `mapstructure:"pwdSecretKey"`
+	PWDiv            string `mapstructure:"pwdIv"`
+	ServerPrivateKey string `mapstructure:"serverPrivateKey"`
+	ServerPublicKey  string `mapstructure:"serverPublicKey"`
 }
 
 func (c CryptoConfig) Redacted() CryptoConfig {
 	return CryptoConfig{
-		PWDSecretKey: MaskSecret(c.PWDSecretKey),
-		PWDiv:        MaskSecret(c.PWDiv),
+		PWDSecretKey:     MaskSecret(c.PWDSecretKey),
+		PWDiv:            MaskSecret(c.PWDiv),
+		ServerPrivateKey: MaskSecret(c.ServerPrivateKey),
+		ServerPublicKey:  c.ServerPublicKey,
 	}
 }
 
@@ -437,6 +456,8 @@ func (c CryptoConfig) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.String("pwdSecretKey", MaskSecret(c.PWDSecretKey)),
 		slog.String("pwdIv", MaskSecret(c.PWDiv)),
+		slog.String("serverPrivateKey", MaskSecret(c.ServerPrivateKey)),
+		slog.String("serverPublicKey", c.ServerPublicKey),
 	)
 }
 
@@ -528,6 +549,32 @@ func (p PushTokenConfig) IsConfigured() bool {
 	return strings.TrimSpace(p.PushTokenClientEmail) != "" && strings.TrimSpace(p.PushTokenPrivateKey) != ""
 }
 
+// AppConfig defines service-specific settings such as listen port, service route segment,
+// and dedicated service database names for PostgreSQL and MongoDB.
+type AppConfig struct {
+	Port             string `mapstructure:"port"`
+	ServicePath      string `mapstructure:"servicePath"`
+	PostgresDatabase string `mapstructure:"postgresDatabase"`
+	MongoDatabase    string `mapstructure:"mongoDatabase"`
+	PostgresEnabled  bool   `mapstructure:"postgresEnabled"`
+	MongoEnabled     bool   `mapstructure:"mongoEnabled"`
+}
+
+func (a AppConfig) Redacted() AppConfig {
+	return a
+}
+
+func (a AppConfig) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("port", a.Port),
+		slog.String("servicePath", a.ServicePath),
+		slog.String("postgresDatabase", a.PostgresDatabase),
+		slog.String("mongoDatabase", a.MongoDatabase),
+		slog.Bool("postgresEnabled", a.PostgresEnabled),
+		slog.Bool("mongoEnabled", a.MongoEnabled),
+	)
+}
+
 // Load builds and validates the service configuration.
 // If VAULT_PATH_CARD is set, config is loaded from Vault.
 // Otherwise, it loads from process environment and .env.
@@ -609,14 +656,16 @@ func (c Config) Validate() error {
 	if c.HTTP.ReadTimeout <= 0 || c.HTTP.WriteTimeout <= 0 || c.HTTP.IdleTimeout <= 0 || c.HTTP.ReadHeaderTimeout <= 0 {
 		problems = append(problems, "http timeouts must be greater than zero")
 	}
-	if strings.TrimSpace(c.Mongo.Host) == "" {
-		problems = append(problems, "mongo host must not be empty")
-	}
-	if strings.TrimSpace(c.Mongo.Database) == "" {
-		problems = append(problems, "mongo database must not be empty")
-	}
-	if c.Mongo.ConnectTimeout <= 0 {
-		problems = append(problems, "mongo connect timeout must be greater than zero")
+	if c.App.MongoEnabled {
+		if strings.TrimSpace(c.Mongo.Host) == "" {
+			problems = append(problems, "mongo host must not be empty")
+		}
+		if strings.TrimSpace(c.App.MongoDatabase) == "" {
+			problems = append(problems, "mongo database must not be empty")
+		}
+		if c.Mongo.ConnectTimeout <= 0 {
+			problems = append(problems, "mongo connect timeout must be greater than zero")
+		}
 	}
 	if strings.TrimSpace(c.Auth.JWTSecret) == "" {
 		problems = append(problems, "auth jwtSecret must not be empty")
@@ -652,14 +701,16 @@ func (c Config) Validate() error {
 		}
 	}
 
-	if strings.TrimSpace(c.Postgres.Host) == "" {
-		problems = append(problems, "postgres.host must be set")
-	}
-	if c.Postgres.Port <= 0 {
-		problems = append(problems, "postgres.port must be positive")
-	}
-	if strings.TrimSpace(c.Postgres.Database) == "" {
-		problems = append(problems, "postgres.database must be set")
+	if c.App.PostgresEnabled {
+		if strings.TrimSpace(c.Postgres.Host) == "" {
+			problems = append(problems, "postgres.host must be set")
+		}
+		if c.Postgres.Port <= 0 {
+			problems = append(problems, "postgres.port must be positive")
+		}
+		if strings.TrimSpace(c.App.PostgresDatabase) == "" {
+			problems = append(problems, "postgres.database must be set")
+		}
 	}
 
 	if len(problems) > 0 {
@@ -716,7 +767,6 @@ func applyDefaults(c *Config) {
 	}
 
 	// Mongo Defaults
-	c.Mongo.Database = strings.TrimSpace(c.Mongo.Database)
 	c.Mongo.Host = strings.TrimSpace(c.Mongo.Host)
 	c.Mongo.Port = strings.TrimSpace(c.Mongo.Port)
 	c.Mongo.EncryptedBasicAuth = strings.TrimSpace(c.Mongo.EncryptedBasicAuth)
@@ -749,6 +799,10 @@ func applyDefaults(c *Config) {
 
 	// Auth Defaults
 	c.Auth.JWTSecret = strings.TrimSpace(c.Auth.JWTSecret)
+	c.Auth.InternalSyncSecret = strings.TrimSpace(c.Auth.InternalSyncSecret)
+	c.Auth.SessionThreshold = strings.TrimSpace(c.Auth.SessionThreshold)
+	c.Auth.TempSessionTimeout = strings.TrimSpace(c.Auth.TempSessionTimeout)
+	c.Auth.ApproveSecret = strings.TrimSpace(c.Auth.ApproveSecret)
 	if c.Auth.AccessTokenTTL == 0 {
 		c.Auth.AccessTokenTTL = 15 * time.Minute
 	}
@@ -758,7 +812,6 @@ func applyDefaults(c *Config) {
 
 	// Postgres Defaults
 	c.Postgres.Host = strings.TrimSpace(c.Postgres.Host)
-	c.Postgres.Database = strings.TrimSpace(c.Postgres.Database)
 	c.Postgres.SSLMode = strings.TrimSpace(c.Postgres.SSLMode)
 	c.Postgres.EncryptedBasicAuth = strings.TrimSpace(c.Postgres.EncryptedBasicAuth)
 	c.Postgres.Options = strings.TrimSpace(c.Postgres.Options)
@@ -827,25 +880,15 @@ func applyDefaults(c *Config) {
 	// Crypto Defaults
 	c.Crypto.PWDSecretKey = strings.TrimSpace(c.Crypto.PWDSecretKey)
 	c.Crypto.PWDiv = strings.TrimSpace(c.Crypto.PWDiv)
+	c.Crypto.ServerPrivateKey = strings.TrimSpace(c.Crypto.ServerPrivateKey)
+	c.Crypto.ServerPublicKey = strings.TrimSpace(c.Crypto.ServerPublicKey)
 
 	// SMS Defaults
-	c.DashenSMSURL = strings.TrimSpace(c.DashenSMSURL)
 	c.SMS.URL = strings.TrimSpace(c.SMS.URL)
 	c.SMS.DashenSMSURL = strings.TrimSpace(c.SMS.DashenSMSURL)
-	if c.DashenSMSURL != "" {
-		if c.SMS.URL == "" {
-			c.SMS.URL = c.DashenSMSURL
-		}
-		if c.SMS.DashenSMSURL == "" {
-			c.SMS.DashenSMSURL = c.DashenSMSURL
-		}
-	} else if c.SMS.DashenSMSURL != "" {
-		c.DashenSMSURL = c.SMS.DashenSMSURL
-		if c.SMS.URL == "" {
-			c.SMS.URL = c.SMS.DashenSMSURL
-		}
-	} else if c.SMS.URL != "" {
-		c.DashenSMSURL = c.SMS.URL
+	if c.SMS.URL == "" && c.SMS.DashenSMSURL != "" {
+		c.SMS.URL = c.SMS.DashenSMSURL
+	} else if c.SMS.DashenSMSURL == "" && c.SMS.URL != "" {
 		c.SMS.DashenSMSURL = c.SMS.URL
 	}
 	if c.SMS.Timeout == 0 {
@@ -864,6 +907,12 @@ func applyDefaults(c *Config) {
 	c.PushToken.PushTokenAuthProviderCertURL = strings.TrimSpace(c.PushToken.PushTokenAuthProviderCertURL)
 	c.PushToken.PushTokenClientCertURL = strings.TrimSpace(c.PushToken.PushTokenClientCertURL)
 	c.PushToken.PushTokenUniverseDomain = strings.TrimSpace(c.PushToken.PushTokenUniverseDomain)
+
+	// App Defaults & Service-Specific Database Configuration
+	c.App.Port = strings.TrimSpace(c.App.Port)
+	c.App.ServicePath = strings.TrimSpace(c.App.ServicePath)
+	c.App.PostgresDatabase = strings.TrimSpace(c.App.PostgresDatabase)
+	c.App.MongoDatabase = strings.TrimSpace(c.App.MongoDatabase)
 }
 
 // ===== Vault Loader =====
@@ -1001,10 +1050,27 @@ func normalizeConfigInput(input any) map[string]any {
 
 		// Canonical DASHEN_SMS_URL / dashenSmsUrl routing
 		if strings.EqualFold(k, "DASHEN_SMS_URL") || strings.EqualFold(k, "dashenSmsUrl") {
-			result["dashenSmsUrl"] = v
-			result["DASHEN_SMS_URL"] = v
 			setPath(result, []string{"sms", "dashenSmsUrl"}, v)
 			setPath(result, []string{"sms", "url"}, v)
+			continue
+		}
+
+		// Canonical Auth routing
+		switch strings.ToUpper(k) {
+		case "SESSION_THRESHOLD", "SESSIONTHRESHOLD":
+			setPath(result, []string{"auth", "sessionThreshold"}, v)
+			continue
+		case "_TEMPSESSIONTIMEOUT", "TEMPSESSIONTIMEOUT", "TEMP_SESSION_TIMEOUT":
+			setPath(result, []string{"auth", "tempSessionTimeout"}, v)
+			continue
+		case "APPROVE_SECRET", "APPROVESECRET":
+			setPath(result, []string{"auth", "approveSecret"}, v)
+			continue
+		case "SERVER_PRIVATE_KEY", "SERVERPRIVATEKEY":
+			setPath(result, []string{"crypto", "serverPrivateKey"}, v)
+			continue
+		case "SERVER_PUBLIC_KEY", "SERVERPUBLICKEY":
+			setPath(result, []string{"crypto", "serverPublicKey"}, v)
 			continue
 		}
 
@@ -1056,7 +1122,68 @@ func normalizeConfigInput(input any) map[string]any {
 			continue
 		}
 
+		// Canonical Database routing (service-specific)
+		switch strings.ToUpper(k) {
+		case "POSTGRES_DATABASE_NAME", "DATABASE_NAME", "POSTGRES_DB", "PG_DATABASE", "POSTGRES_DATABASE", "APP_DATABASE", "APP_POSTGRES_DATABASE":
+			setPath(result, []string{"app", "postgresDatabase"}, v)
+			continue
+		case "MONGODB_DBNAME", "MONGO_DBNAME", "MONGO_DATABASE", "MONGO_DB", "APP_MONGO_DATABASE":
+			setPath(result, []string{"app", "mongoDatabase"}, v)
+			continue
+		case "POSTGRES_ENABLED", "DB_ENABLED", "APP_POSTGRES_ENABLED":
+			setPath(result, []string{"app", "postgresEnabled"}, v)
+			continue
+		case "MONGO_ENABLED", "MONGODB_ENABLED", "APP_MONGO_ENABLED":
+			setPath(result, []string{"app", "mongoEnabled"}, v)
+			continue
+		case "APP_PORT":
+			setPath(result, []string{"app", "port"}, v)
+			continue
+		}
+
 		result[k] = v
+	}
+
+	// Clean up any legacy "database" or "enabled" keys and normalize into service-specific config
+	if appSec, ok := result["app"].(map[string]any); ok {
+		if dbVal, exists := appSec["database"]; exists {
+			if _, hasPg := appSec["postgresDatabase"]; !hasPg {
+				appSec["postgresDatabase"] = dbVal
+			}
+			delete(appSec, "database")
+		}
+	}
+	if mongoSec, ok := result["mongo"].(map[string]any); ok {
+		if dbVal, exists := mongoSec["database"]; exists {
+			setPath(result, []string{"app", "mongoDatabase"}, dbVal)
+			delete(mongoSec, "database")
+		}
+		if enabledVal, exists := mongoSec["enabled"]; exists {
+			if appSec, ok := result["app"].(map[string]any); ok {
+				if _, hasEnabled := appSec["mongoEnabled"]; !hasEnabled {
+					appSec["mongoEnabled"] = enabledVal
+				}
+			} else {
+				setPath(result, []string{"app", "mongoEnabled"}, enabledVal)
+			}
+			delete(mongoSec, "enabled")
+		}
+	}
+	if pgSec, ok := result["postgres"].(map[string]any); ok {
+		if dbVal, exists := pgSec["database"]; exists {
+			setPath(result, []string{"app", "postgresDatabase"}, dbVal)
+			delete(pgSec, "database")
+		}
+		if enabledVal, exists := pgSec["enabled"]; exists {
+			if appSec, ok := result["app"].(map[string]any); ok {
+				if _, hasEnabled := appSec["postgresEnabled"]; !hasEnabled {
+					appSec["postgresEnabled"] = enabledVal
+				}
+			} else {
+				setPath(result, []string{"app", "postgresEnabled"}, enabledVal)
+			}
+			delete(pgSec, "enabled")
+		}
 	}
 
 	return result
@@ -1155,7 +1282,13 @@ func Decode(input any, output any) error {
 	if err != nil {
 		return fmt.Errorf("create mapstructure decoder: %w", err)
 	}
-	return decoder.Decode(normalized)
+	if err := decoder.Decode(normalized); err != nil {
+		return err
+	}
+	if cfg, ok := output.(*Config); ok {
+		applyDefaults(cfg)
+	}
+	return nil
 }
 
 func stringToDurationHookFunc() mapstructure.DecodeHookFunc {

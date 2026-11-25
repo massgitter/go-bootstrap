@@ -91,7 +91,7 @@ func PayloadCrypto(provider KeyProvider, devBypass bool) func(http.Handler) http
 
 			rawBody, err := io.ReadAll(r.Body)
 			if err != nil {
-				httpx.WriteJSON(w, r, http.StatusBadRequest, map[string]string{"error": "Failed to read request body"})
+				httpx.WriteJSON(w, r, http.StatusBadRequest, httpx.APIError{Message: "Failed to read request body"})
 				return
 			}
 			_ = r.Body.Close()
@@ -104,30 +104,30 @@ func PayloadCrypto(provider KeyProvider, devBypass bool) func(http.Handler) http
 					next.ServeHTTP(w, r)
 					return
 				}
-				httpx.WriteJSON(w, r, http.StatusBadRequest, map[string]string{"error": "Encrypted payload is required"})
+				httpx.WriteJSON(w, r, http.StatusBadRequest, httpx.APIError{Message: "Encrypted payload is required"})
 				return
 			}
 
 			if encReq.ClientPublicKey == "" || encReq.IV == "" || encReq.AuthTag == "" {
-				httpx.WriteJSON(w, r, http.StatusBadRequest, map[string]string{"error": "Missing clientPublicKey, iv, or authTag"})
+				httpx.WriteJSON(w, r, http.StatusBadRequest, httpx.APIError{Message: "Missing clientPublicKey, iv, or authTag"})
 				return
 			}
 
 			serverPrivHex, err := provider.GetServerPrivateKey(r.Context())
 			if err != nil {
-				httpx.WriteJSON(w, r, http.StatusInternalServerError, map[string]string{"error": "Server encryption key unavailable"})
+				httpx.WriteJSON(w, r, http.StatusInternalServerError, httpx.APIError{Message: "Server encryption key unavailable"})
 				return
 			}
 
 			sharedSecret, err := crypto.ComputeSharedSecret(serverPrivHex, encReq.ClientPublicKey)
 			if err != nil {
-				httpx.WriteJSON(w, r, http.StatusBadRequest, map[string]string{"error": "Invalid client public key"})
+				httpx.WriteJSON(w, r, http.StatusBadRequest, httpx.APIError{Message: "Invalid client public key"})
 				return
 			}
 
 			decrypted, err := crypto.DecryptPayload(encReq.EncryptedPayload, encReq.IV, encReq.AuthTag, sharedSecret, "")
 			if err != nil {
-				httpx.WriteJSON(w, r, http.StatusBadRequest, map[string]string{"error": "Failed to decrypt payload: auth tag mismatch"})
+				httpx.WriteJSON(w, r, http.StatusBadRequest, httpx.APIError{Message: "Failed to decrypt payload: auth tag mismatch"})
 				return
 			}
 
@@ -136,7 +136,7 @@ func PayloadCrypto(provider KeyProvider, devBypass bool) func(http.Handler) http
 			if err := json.Unmarshal(decrypted, &envelope); err == nil && envelope.Payload != "" && envelope.Checksum != "" {
 				calculated := crypto.Sha256Hex([]byte(envelope.Payload))
 				if calculated != envelope.Checksum {
-					httpx.WriteJSON(w, r, http.StatusBadRequest, map[string]string{"error": "Payload checksum verification failed"})
+					httpx.WriteJSON(w, r, http.StatusBadRequest, httpx.APIError{Message: "Payload checksum verification failed"})
 					return
 				}
 				decrypted = []byte(envelope.Payload)

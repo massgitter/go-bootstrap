@@ -23,11 +23,12 @@ import (
 // BuildPostgresDSN generates the PostgreSQL connection string.
 // If EncryptedBasicAuth is set, it decrypts credentials using vaultKeys (secretKey, iv).
 // If EncryptedBasicAuth is empty, it constructs an unauthenticated connection string.
-func BuildPostgresDSN(cfg config.PostgresConfig, vaultKeys ...string) (string, error) {
+func BuildPostgresDSN(cfg config.PostgresConfig, dbName string, vaultKeys ...string) (string, error) {
 	ssl := cfg.SSLMode
 	if ssl == "" {
 		ssl = "disable"
 	}
+	dbName = strings.TrimSpace(dbName)
 
 	var dsn string
 	if strings.TrimSpace(cfg.EncryptedBasicAuth) != "" {
@@ -43,11 +44,21 @@ func BuildPostgresDSN(cfg config.PostgresConfig, vaultKeys ...string) (string, e
 		if err != nil {
 			return "", fmt.Errorf("failed to decode postgres basicAuth: %w", err)
 		}
-		dsn = fmt.Sprintf("host=%s port=%d user=%s password=%s dbname=%s sslmode=%s",
-			cfg.Host, cfg.Port, u, p, cfg.Database, ssl)
+		if dbName != "" {
+			dsn = fmt.Sprintf("host=%s port=%d user=%s password=%s dbname=%s sslmode=%s",
+				cfg.Host, cfg.Port, u, p, dbName, ssl)
+		} else {
+			dsn = fmt.Sprintf("host=%s port=%d user=%s password=%s sslmode=%s",
+				cfg.Host, cfg.Port, u, p, ssl)
+		}
 	} else {
-		dsn = fmt.Sprintf("host=%s port=%d dbname=%s sslmode=%s",
-			cfg.Host, cfg.Port, cfg.Database, ssl)
+		if dbName != "" {
+			dsn = fmt.Sprintf("host=%s port=%d dbname=%s sslmode=%s",
+				cfg.Host, cfg.Port, dbName, ssl)
+		} else {
+			dsn = fmt.Sprintf("host=%s port=%d sslmode=%s",
+				cfg.Host, cfg.Port, ssl)
+		}
 	}
 
 	if cfg.Options != "" {
@@ -59,8 +70,8 @@ func BuildPostgresDSN(cfg config.PostgresConfig, vaultKeys ...string) (string, e
 
 // Open establishes a GORM PostgreSQL connection with production connection pooling,
 // slow query thresholding, and IgnoreRecordNotFoundError: true to prevent error log noise.
-func Open(ctx context.Context, cfg config.PostgresConfig, logger *slog.Logger, vaultKeys ...string) (*gorm.DB, error) {
-	dsn, err := BuildPostgresDSN(cfg, vaultKeys...)
+func Open(ctx context.Context, cfg config.PostgresConfig, dbName string, logger *slog.Logger, vaultKeys ...string) (*gorm.DB, error) {
+	dsn, err := BuildPostgresDSN(cfg, dbName, vaultKeys...)
 	if err != nil {
 		return nil, fmt.Errorf("build postgres DSN: %w", err)
 	}

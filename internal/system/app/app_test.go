@@ -12,7 +12,9 @@ import (
 )
 
 func TestVerifyInfrastructureConnections_MissingDependencies(t *testing.T) {
-	cfg := config.Config{}
+	cfg := config.Config{
+		App: config.AppConfig{PostgresEnabled: true},
+	}
 	logger := slog.Default()
 	build := version.Info{ServiceName: "test-service"}
 

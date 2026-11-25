@@ -61,6 +61,9 @@ func TestPayloadEncryptionDecryptionRoundtrip(t *testing.T) {
 
 	// Test tampering detection
 	tamperedTag := "00" + tagHex[2:]
+	if tamperedTag == tagHex {
+		tamperedTag = "ff" + tagHex[2:]
+	}
 	_, err = DecryptPayload(cipherHex, ivHex, tamperedTag, sharedSecret, checksumHex)
 	if err == nil {
 		t.Fatal("expected error on tampered auth tag, got nil")

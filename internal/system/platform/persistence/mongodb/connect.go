@@ -26,10 +26,10 @@ type Client struct {
 // BuildMongoURI constructs a MongoDB connection URI dynamically.
 // If EncryptedBasicAuth is provided, it decrypts credentials using vaultKeys (secretKey, iv).
 // If EncryptedBasicAuth is empty, it constructs an unauthenticated connection URI.
-func BuildMongoURI(cfg config.MongoConfig, vaultKeys ...string) (string, error) {
+func BuildMongoURI(cfg config.MongoConfig, dbName string, vaultKeys ...string) (string, error) {
 	host := strings.TrimSpace(cfg.Host)
 	port := strings.TrimSpace(cfg.Port)
-	dbName := strings.TrimSpace(cfg.Database)
+	dbName = strings.TrimSpace(dbName)
 	authSource := strings.TrimSpace(cfg.AuthSource)
 	mongoOptions := strings.TrimSpace(cfg.Options)
 
@@ -82,8 +82,8 @@ func BuildMongoURI(cfg config.MongoConfig, vaultKeys ...string) (string, error) 
 	return uri, nil
 }
 
-func Connect(ctx context.Context, cfg config.MongoConfig, vaultKeys ...string) (*Client, error) {
-	uri, err := BuildMongoURI(cfg, vaultKeys...)
+func Connect(ctx context.Context, cfg config.MongoConfig, dbName string, vaultKeys ...string) (*Client, error) {
+	uri, err := BuildMongoURI(cfg, dbName, vaultKeys...)
 	if err != nil {
 		return nil, fmt.Errorf("build mongo uri: %w", err)
 	}
@@ -131,7 +131,7 @@ func Connect(ctx context.Context, cfg config.MongoConfig, vaultKeys ...string) (
 		return nil, fmt.Errorf("connect mongodb client: %w", err)
 	}
 
-	c := &Client{Client: client, database: cfg.Database}
+	c := &Client{Client: client, database: dbName}
 	if err := c.PingContext(ctx); err != nil {
 		_ = client.Disconnect(ctx)
 		return nil, fmt.Errorf("ping mongodb connection: %w", err)
