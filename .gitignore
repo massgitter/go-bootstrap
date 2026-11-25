@@ -14,6 +14,7 @@ __debug_bin*
 # Environment & local secrets
 .env
 .env.local
+docs/secrets*.json
 
 # IDEs
 .idea/

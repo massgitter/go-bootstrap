@@ -41,9 +41,11 @@ type Config struct {
 	BasicAuth       BasicAuthConfig `mapstructure:"basicAuth"`
 	Cache           CacheConfig     `mapstructure:"cache"`
 	Crypto          CryptoConfig    `mapstructure:"crypto"`
-	SMS             SMSConfig       `mapstructure:"sms"`
-	PushToken       PushTokenConfig `mapstructure:"pushToken"`
-	App             AppConfig       `mapstructure:"app"`
+	SMS             SMSConfig         `mapstructure:"sms"`
+	PushToken       PushTokenConfig   `mapstructure:"pushToken"`
+	Bank            BankConfig        `mapstructure:"bank"`
+	Collections     CollectionsConfig `mapstructure:"collections"`
+	App             AppConfig         `mapstructure:"app"`
 }
 
 const RedactedPlaceholder = "[REDACTED]"
@@ -81,6 +83,8 @@ func (c Config) Redacted() Config {
 	redacted.Crypto = c.Crypto.Redacted()
 	redacted.SMS = c.SMS.Redacted()
 	redacted.PushToken = c.PushToken.Redacted()
+	redacted.Bank = c.Bank.Redacted()
+	redacted.Collections = c.Collections.Redacted()
 	redacted.App = c.App.Redacted()
 	return redacted
 }
@@ -99,6 +103,8 @@ func (c Config) LogValue() slog.Value {
 		slog.Any("crypto", c.Crypto),
 		slog.Any("sms", c.SMS),
 		slog.Any("pushToken", c.PushToken),
+		slog.Any("bank", c.Bank),
+		slog.Any("collections", c.Collections),
 		slog.Any("app", c.App),
 	)
 }
@@ -549,6 +555,52 @@ func (p PushTokenConfig) IsConfigured() bool {
 	return strings.TrimSpace(p.PushTokenClientEmail) != "" && strings.TrimSpace(p.PushTokenPrivateKey) != ""
 }
 
+// BankConfig holds credentials and endpoints for integration with the core Dashen Bank APIs.
+type BankConfig struct {
+	BaseURL       string `mapstructure:"baseUrl"`
+	TokenURL      string `mapstructure:"tokenUrl"`
+	ClientID      string `mapstructure:"clientId"`
+	ClientSecret  string `mapstructure:"clientSecret"`
+	InstitutionID string `mapstructure:"institutionId"`
+	Scope         string `mapstructure:"scope"`
+}
+
+func (b BankConfig) Redacted() BankConfig {
+	redacted := b
+	redacted.ClientSecret = MaskSecret(b.ClientSecret)
+	return redacted
+}
+
+func (b BankConfig) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("baseUrl", MaskURI(b.BaseURL)),
+		slog.String("tokenUrl", MaskURI(b.TokenURL)),
+		slog.String("clientId", b.ClientID),
+		slog.String("clientSecret", MaskSecret(b.ClientSecret)),
+		slog.String("institutionId", b.InstitutionID),
+		slog.String("scope", b.Scope),
+	)
+}
+
+// CollectionsConfig holds canonical MongoDB collection names shared across services.
+type CollectionsConfig struct {
+	Users          string `mapstructure:"users"`
+	LinkedAccounts string `mapstructure:"linkedAccounts"`
+	Notifications  string `mapstructure:"notifications"`
+}
+
+func (c CollectionsConfig) Redacted() CollectionsConfig {
+	return c
+}
+
+func (c CollectionsConfig) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("users", c.Users),
+		slog.String("linkedAccounts", c.LinkedAccounts),
+		slog.String("notifications", c.Notifications),
+	)
+}
+
 // AppConfig defines service-specific settings such as listen port, service route segment,
 // and dedicated service database names for PostgreSQL and MongoDB.
 type AppConfig struct {
@@ -908,6 +960,28 @@ func applyDefaults(c *Config) {
 	c.PushToken.PushTokenClientCertURL = strings.TrimSpace(c.PushToken.PushTokenClientCertURL)
 	c.PushToken.PushTokenUniverseDomain = strings.TrimSpace(c.PushToken.PushTokenUniverseDomain)
 
+	// Bank Defaults
+	c.Bank.BaseURL = strings.TrimSpace(c.Bank.BaseURL)
+	c.Bank.TokenURL = strings.TrimSpace(c.Bank.TokenURL)
+	c.Bank.ClientID = strings.TrimSpace(c.Bank.ClientID)
+	c.Bank.ClientSecret = strings.TrimSpace(c.Bank.ClientSecret)
+	c.Bank.InstitutionID = strings.TrimSpace(c.Bank.InstitutionID)
+	c.Bank.Scope = strings.TrimSpace(c.Bank.Scope)
+
+	// Collections Defaults
+	c.Collections.Users = strings.TrimSpace(c.Collections.Users)
+	if c.Collections.Users == "" {
+		c.Collections.Users = "users"
+	}
+	c.Collections.LinkedAccounts = strings.TrimSpace(c.Collections.LinkedAccounts)
+	if c.Collections.LinkedAccounts == "" {
+		c.Collections.LinkedAccounts = "linkedaccounts"
+	}
+	c.Collections.Notifications = strings.TrimSpace(c.Collections.Notifications)
+	if c.Collections.Notifications == "" {
+		c.Collections.Notifications = "inapps"
+	}
+
 	// App Defaults & Service-Specific Database Configuration
 	c.App.Port = strings.TrimSpace(c.App.Port)
 	c.App.ServicePath = strings.TrimSpace(c.App.ServicePath)
@@ -1138,6 +1212,41 @@ func normalizeConfigInput(input any) map[string]any {
 			continue
 		case "APP_PORT":
 			setPath(result, []string{"app", "port"}, v)
+			continue
+		}
+
+		// Canonical Bank routing
+		switch strings.ToUpper(k) {
+		case "BANK_BASE_URL", "BANKBASEURL":
+			setPath(result, []string{"bank", "baseUrl"}, v)
+			continue
+		case "BANK_TOKEN_URL", "BANKTOKENURL":
+			setPath(result, []string{"bank", "tokenUrl"}, v)
+			continue
+		case "BANK_CLIENT_ID", "BANKCLIENTID":
+			setPath(result, []string{"bank", "clientId"}, v)
+			continue
+		case "BANK_CLIENT_SECRET", "BANKCLIENTSECRET":
+			setPath(result, []string{"bank", "clientSecret"}, v)
+			continue
+		case "BANK_INSTITUTION_ID", "BANKINSTITUTIONID":
+			setPath(result, []string{"bank", "institutionId"}, v)
+			continue
+		case "BANK_SCOPE", "BANKSCOPE":
+			setPath(result, []string{"bank", "scope"}, v)
+			continue
+		}
+
+		// Canonical Collections routing
+		switch strings.ToUpper(k) {
+		case "USERS_COLLECTION", "USERSCOLLECTION", "COLLECTIONS_USERS":
+			setPath(result, []string{"collections", "users"}, v)
+			continue
+		case "LINKED_ACCOUNTS_COLLECTION", "LINKEDACCOUNTSCOLLECTION", "COLLECTIONS_LINKED_ACCOUNTS", "COLLECTIONS_LINKEDACCOUNTS":
+			setPath(result, []string{"collections", "linkedAccounts"}, v)
+			continue
+		case "NOTIFICATION_COLLECTION", "NOTIFICATIONCOLLECTION", "NOTIFICATIONS_COLLECTION", "COLLECTIONS_NOTIFICATIONS":
+			setPath(result, []string{"collections", "notifications"}, v)
 			continue
 		}
 

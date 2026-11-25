@@ -1170,3 +1170,116 @@ func TestServiceSpecificDatabaseConfig(t *testing.T) {
 	})
 }
 
+func TestBankAndCollectionsConfig(t *testing.T) {
+	t.Run("default collections", func(t *testing.T) {
+		var cfg Config
+		applyDefaults(&cfg)
+
+		if cfg.Collections.Users != "users" {
+			t.Errorf("expected Collections.Users 'users', got %q", cfg.Collections.Users)
+		}
+		if cfg.Collections.LinkedAccounts != "linkedaccounts" {
+			t.Errorf("expected Collections.LinkedAccounts 'linkedaccounts', got %q", cfg.Collections.LinkedAccounts)
+		}
+		if cfg.Collections.Notifications != "inapps" {
+			t.Errorf("expected Collections.Notifications 'inapps', got %q", cfg.Collections.Notifications)
+		}
+	})
+
+	t.Run("decode nested bank and collections", func(t *testing.T) {
+		input := map[string]any{
+			"bank": map[string]any{
+				"baseUrl":       "https://bank.example.com/api",
+				"tokenUrl":      "https://bank.example.com/oauth/token",
+				"clientId":      "test-client-id",
+				"clientSecret":  "top-secret-client-secret",
+				"institutionId": "09049620559",
+				"scope":         "custom_scope",
+			},
+			"collections": map[string]any{
+				"users":          "custom_users",
+				"linkedAccounts": "custom_linked_accounts",
+				"notifications":  "custom_notifications",
+			},
+		}
+
+		normalized := normalizeConfigInput(input)
+		var cfg Config
+		if err := Decode(normalized, &cfg); err != nil {
+			t.Fatalf("failed to decode: %v", err)
+		}
+		applyDefaults(&cfg)
+
+		if cfg.Bank.BaseURL != "https://bank.example.com/api" {
+			t.Errorf("unexpected BaseURL: %q", cfg.Bank.BaseURL)
+		}
+		if cfg.Bank.ClientID != "test-client-id" {
+			t.Errorf("unexpected ClientID: %q", cfg.Bank.ClientID)
+		}
+		if cfg.Bank.ClientSecret != "top-secret-client-secret" {
+			t.Errorf("unexpected ClientSecret: %q", cfg.Bank.ClientSecret)
+		}
+		if cfg.Bank.InstitutionID != "09049620559" {
+			t.Errorf("unexpected InstitutionID: %q", cfg.Bank.InstitutionID)
+		}
+		if cfg.Bank.Scope != "custom_scope" {
+			t.Errorf("unexpected Scope: %q", cfg.Bank.Scope)
+		}
+		if cfg.Collections.Users != "custom_users" {
+			t.Errorf("unexpected Users collection: %q", cfg.Collections.Users)
+		}
+		if cfg.Collections.LinkedAccounts != "custom_linked_accounts" {
+			t.Errorf("unexpected LinkedAccounts collection: %q", cfg.Collections.LinkedAccounts)
+		}
+		if cfg.Collections.Notifications != "custom_notifications" {
+			t.Errorf("unexpected Notifications collection: %q", cfg.Collections.Notifications)
+		}
+
+		// Redaction check
+		redacted := cfg.Redacted()
+		if redacted.Bank.ClientSecret != RedactedPlaceholder {
+			t.Errorf("expected redacted ClientSecret %q, got %q", RedactedPlaceholder, redacted.Bank.ClientSecret)
+		}
+	})
+
+	t.Run("flat environment variables normalization", func(t *testing.T) {
+		input := map[string]any{
+			"BANK_BASE_URL":              "https://bank-flat.example.com",
+			"BANK_TOKEN_URL":             "https://bank-flat.example.com/token",
+			"BANK_CLIENT_ID":             "flat-client-id",
+			"BANK_CLIENT_SECRET":         "flat-secret",
+			"BANK_INSTITUTION_ID":        "flat-inst",
+			"BANK_SCOPE":                 "flat-scope",
+			"USERS_COLLECTION":           "flat_users",
+			"LINKED_ACCOUNTS_COLLECTION": "flat_linked_accounts",
+			"NOTIFICATION_COLLECTION":    "flat_notifications",
+		}
+
+		normalized := normalizeConfigInput(input)
+		var cfg Config
+		if err := Decode(normalized, &cfg); err != nil {
+			t.Fatalf("failed to decode: %v", err)
+		}
+		applyDefaults(&cfg)
+
+		if cfg.Bank.BaseURL != "https://bank-flat.example.com" {
+			t.Errorf("unexpected BaseURL: %q", cfg.Bank.BaseURL)
+		}
+		if cfg.Bank.ClientID != "flat-client-id" {
+			t.Errorf("unexpected ClientID: %q", cfg.Bank.ClientID)
+		}
+		if cfg.Bank.ClientSecret != "flat-secret" {
+			t.Errorf("unexpected ClientSecret: %q", cfg.Bank.ClientSecret)
+		}
+		if cfg.Collections.Users != "flat_users" {
+			t.Errorf("unexpected Users collection: %q", cfg.Collections.Users)
+		}
+		if cfg.Collections.LinkedAccounts != "flat_linked_accounts" {
+			t.Errorf("unexpected LinkedAccounts collection: %q", cfg.Collections.LinkedAccounts)
+		}
+		if cfg.Collections.Notifications != "flat_notifications" {
+			t.Errorf("unexpected Notifications collection: %q", cfg.Collections.Notifications)
+		}
+	})
+}
+

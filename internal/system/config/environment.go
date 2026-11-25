@@ -18,7 +18,7 @@ func ParseEnvironment(value string) (Environment, error) {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "development", "dev":
 		return EnvironmentDevelopment, nil
-	case "staging", "stage":
+	case "staging", "stage", "qa", "uat":
 		return EnvironmentStaging, nil
 	case "production", "prod":
 		return EnvironmentProduction, nil
