@@ -47,9 +47,17 @@ func NewRouter(deps Dependencies) http.Handler {
 	}
 
 	livenessHandler := func(w http.ResponseWriter, r *http.Request) {
+		if deps.Health == nil {
+			writeJSON(w, http.StatusOK, map[string]string{"status": "alive"})
+			return
+		}
 		writeJSON(w, http.StatusOK, deps.Health.Liveness())
 	}
 	readinessHandler := func(w http.ResponseWriter, r *http.Request) {
+		if deps.Health == nil {
+			writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
+			return
+		}
 		report := deps.Health.Readiness(r.Context())
 		status := http.StatusOK
 		if report.Status != "ready" {
@@ -60,9 +68,17 @@ func NewRouter(deps Dependencies) http.Handler {
 
 	cryptoHandler := NewCryptoHandler(deps.Config, logger)
 
-	registerRoutes := func(r chi.Router) {
+	registerHealthRoutes := func(r chi.Router) {
 		r.Get("/live", livenessHandler)
 		r.Get("/ready", readinessHandler)
+		r.Get("/health", readinessHandler)
+		r.Get("/health-check", readinessHandler)
+	}
+
+	// Always expose health probes at root level (for Kubernetes/container probes, load balancers, etc.)
+	registerHealthRoutes(router)
+
+	registerAppRoutes := func(r chi.Router) {
 		cryptoHandler.RegisterRoutes(r)
 		for _, registrar := range deps.Registrars {
 			registrar.RegisterRoutes(r)
@@ -73,9 +89,12 @@ func NewRouter(deps Dependencies) http.Handler {
 	// with the service-specific path (e.g. "kiosk"), producing e.g. "/v2.0/chatbirrapi/kiosk".
 	routePrefix := deps.Config.HTTP.RoutePrefix(deps.ServicePath)
 	if routePrefix != "" {
-		router.Route(routePrefix, registerRoutes)
+		router.Route(routePrefix, func(r chi.Router) {
+			registerHealthRoutes(r)
+			registerAppRoutes(r)
+		})
 	} else {
-		registerRoutes(router)
+		registerAppRoutes(router)
 	}
 
 	return router

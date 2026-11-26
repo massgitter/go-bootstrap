@@ -53,14 +53,19 @@ func TestNewRouter_WithBasePath(t *testing.T) {
 		path           string
 		expectedStatus int
 	}{
-		// Root mounts should return 404 when BasePath is configured
-		{name: "root liveness 404", method: http.MethodGet, path: "/live", expectedStatus: http.StatusNotFound},
-		{name: "root readiness 404", method: http.MethodGet, path: "/ready", expectedStatus: http.StatusNotFound},
+		// Root mounts: health probes are always accessible at root even when BasePath is configured,
+		// while domain routes remain strictly under the BasePath prefix.
+		{name: "root liveness", method: http.MethodGet, path: "/live", expectedStatus: http.StatusOK},
+		{name: "root readiness", method: http.MethodGet, path: "/ready", expectedStatus: http.StatusOK},
+		{name: "root health", method: http.MethodGet, path: "/health", expectedStatus: http.StatusOK},
+		{name: "root health-check", method: http.MethodGet, path: "/health-check", expectedStatus: http.StatusOK},
 		{name: "root dummy registrar 404", method: http.MethodGet, path: "/dummy", expectedStatus: http.StatusNotFound},
 
 		// BasePath prefixed mounts
 		{name: "prefixed liveness", method: http.MethodGet, path: "/v2.0/chatbirrapi/mastercard/live", expectedStatus: http.StatusOK},
 		{name: "prefixed readiness", method: http.MethodGet, path: "/v2.0/chatbirrapi/mastercard/ready", expectedStatus: http.StatusOK},
+		{name: "prefixed health", method: http.MethodGet, path: "/v2.0/chatbirrapi/mastercard/health", expectedStatus: http.StatusOK},
+		{name: "prefixed health-check", method: http.MethodGet, path: "/v2.0/chatbirrapi/mastercard/health-check", expectedStatus: http.StatusOK},
 		{name: "prefixed dummy registrar", method: http.MethodGet, path: "/v2.0/chatbirrapi/mastercard/dummy", expectedStatus: http.StatusOK},
 
 		// BasePath crypto encrypt endpoint
