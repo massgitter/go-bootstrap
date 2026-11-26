@@ -62,7 +62,7 @@ Per explicit architectural requirement: **"don't use backward compatibility. jus
    - `normalizeConfigInput` exclusively handles:
      1. Standard nested maps (`map[string]any`).
      2. Dot notation (`http.basePath`, `mongo.host`, `cas.port`).
-     3. Canonical centralized SMS routing to `sms.url` and `sms.dashenSmsUrl` (root `dashenSmsUrl` removed).
+     3. Canonical centralized SMS routing to `sms.url` (legacy `dashenSmsUrl` / `DASHEN_SMS_URL` routed to `sms.url`).
 
 2. **Standard CamelCase `mapstructure` Tags**:
    - Every configuration struct field must be mapped with `mapstructure:"camelCase"`:
@@ -73,7 +73,7 @@ Per explicit architectural requirement: **"don't use backward compatibility. jus
      - `MemoryConfig`: `enabled`, `defaultTtl`, `maxEntries`.
      - `MongoConfig`: `enabled`, `host`, `port`, `authSource`, `basicAuth`, `connectTimeout`, `timeout`, `serverSelectionTimeout`, `heartbeatInterval`, `maxPoolSize`, `minPoolSize`, `options`.
      - `PostgresConfig`: `enabled`, `host`, `port`, `sslMode`, `basicAuth`, `options`, `maxOpenConns`, `maxIdleConns`, `connMaxLifetime`, `connMaxIdleTime`.
-     - `SMSConfig`: `url`, `dashenSmsUrl`, `timeout`.
+     - `SMSConfig`: `url`, `timeout`.
      - `PushTokenConfig`: `pushTokenType`, `pushTokenPrivateKey`, `pushTokenProjectId`, `pushTokenPrivateKeyId`, `pushTokenClientEmail`, `pushTokenClientId`, `pushTokenAuthUri`, `pushTokenTokenUri`, `pushTokenAuthProviderCertUrl`, `pushTokenClientCertUrl`, `pushTokenUniverseDomain`.
      - Service-Specific (`CardConfig`, `CASConfig`, `KioskConfig`, `AppConfig`): `port`, `servicePath`, `postgresDatabase`, `mongoDatabase`, `postgresEnabled`, `mongoEnabled`.
 
@@ -183,7 +183,6 @@ Per explicit architectural requirement: **"don't use backward compatibility. jus
   },
   "sms": {
     "url": "http://sms.bank.internal:8080",
-    "dashenSmsUrl": "http://sms.bank.internal:8080",
     "timeout": "10s"
   },
   "pushToken": {
