@@ -468,26 +468,20 @@ func (c CryptoConfig) LogValue() slog.Value {
 }
 
 type SMSConfig struct {
-	URL          string        `mapstructure:"url"`
-	DashenSMSURL string        `mapstructure:"dashenSmsUrl"`
-	Timeout      time.Duration `mapstructure:"timeout"`
+	URL     string        `mapstructure:"url"`
+	Timeout time.Duration `mapstructure:"timeout"`
 }
 
 func (s SMSConfig) Redacted() SMSConfig {
 	return SMSConfig{
-		URL:          MaskURI(s.URL),
-		DashenSMSURL: MaskURI(s.DashenSMSURL),
-		Timeout:      s.Timeout,
+		URL:     MaskURI(s.URL),
+		Timeout: s.Timeout,
 	}
 }
 
 func (s SMSConfig) LogValue() slog.Value {
-	url := s.DashenSMSURL
-	if url == "" {
-		url = s.URL
-	}
 	return slog.GroupValue(
-		slog.String("dashenSmsUrl", MaskURI(url)),
+		slog.String("url", MaskURI(s.URL)),
 		slog.Duration("timeout", s.Timeout),
 	)
 }
@@ -937,12 +931,6 @@ func applyDefaults(c *Config) {
 
 	// SMS Defaults
 	c.SMS.URL = strings.TrimSpace(c.SMS.URL)
-	c.SMS.DashenSMSURL = strings.TrimSpace(c.SMS.DashenSMSURL)
-	if c.SMS.URL == "" && c.SMS.DashenSMSURL != "" {
-		c.SMS.URL = c.SMS.DashenSMSURL
-	} else if c.SMS.DashenSMSURL == "" && c.SMS.URL != "" {
-		c.SMS.DashenSMSURL = c.SMS.URL
-	}
 	if c.SMS.Timeout == 0 {
 		c.SMS.Timeout = 10 * time.Second
 	}
@@ -1124,7 +1112,6 @@ func normalizeConfigInput(input any) map[string]any {
 
 		// Canonical DASHEN_SMS_URL / dashenSmsUrl routing
 		if strings.EqualFold(k, "DASHEN_SMS_URL") || strings.EqualFold(k, "dashenSmsUrl") {
-			setPath(result, []string{"sms", "dashenSmsUrl"}, v)
 			setPath(result, []string{"sms", "url"}, v)
 			continue
 		}
