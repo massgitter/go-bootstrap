@@ -16,7 +16,7 @@ This document contains the complete and authoritative architecture standards, de
      - `platform/persistence`: PostgreSQL (GORM/pgx + UoW transaction manager) and MongoDB (driver v2).
      - `platform/cache`: Redis client and in-memory cache with fallback.
      - `platform/crypto`: AES-256-GCM basic auth cipher, payload encryption/decryption, masking helpers.
-     - `platform/httpx`: Reusable HTTP client and standard middleware stack.
+     - `platform/httpx`: Standard HTTP responses (`PrettyPrint`, `HttpResponse`, `BuildHttpResponse`, `BuildDataResponse`, `WriteJSON`), reusable HTTP client, and standard middleware stack.
      - `platform/observability`: Structured logging via `log/slog` with automatic PCI/PII masking.
      - `platform/sms`: Standard Dashen SMS client.
    - **Rule**: Application-specific values (e.g. listening `Port`, custom vendor URLs, feature flags) must **never** be hardcoded into shared platform structs.

@@ -2,11 +2,54 @@ package httpx
 
 import (
 	"encoding/json"
+	"log"
 	"log/slog"
 	"net/http"
 
 	apperrors "go-bootstrap/internal/system/errors"
 )
+
+type HttpResponse struct {
+	StatusCode int    `json:"statusCode"`
+	Message    string `json:"message"`
+	Data       any    `json:"data,omitempty"`
+}
+
+func BuildHttpResponse(statusCode int, message string) HttpResponse {
+	return HttpResponse{
+		StatusCode: statusCode,
+		Message:    message,
+		Data:       struct{}{},
+	}
+}
+
+func BuildDataResponse(statusCode int, message string, data any) HttpResponse {
+	return HttpResponse{
+		StatusCode: statusCode,
+		Message:    message,
+		Data:       data,
+	}
+}
+
+func PrettyPrint(w http.ResponseWriter, response HttpResponse) {
+	statusCode := response.StatusCode
+	if statusCode <= 0 {
+		statusCode = http.StatusOK
+	}
+
+	prettyJSON, err := json.MarshalIndent(response, "", "  ")
+	if err != nil {
+		http.Error(w, "Failed to format JSON", http.StatusInternalServerError)
+		log.Printf("Failed to format JSON: %v", err)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(statusCode)
+	if _, err := w.Write(prettyJSON); err != nil {
+		log.Printf("Failed to write response: %v", err)
+	}
+}
 
 type APIError struct {
 	Code       string `json:"code"`

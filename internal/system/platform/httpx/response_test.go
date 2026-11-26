@@ -63,3 +63,56 @@ func TestWriteJSONPreservesAPIErrorStatusCodeAndData(t *testing.T) {
 		t.Fatalf("response data = %#v, want API error data", response["data"])
 	}
 }
+
+func TestPrettyPrint_StatusAndFormatting(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	resp := BuildDataResponse(http.StatusCreated, "Created successfully", map[string]string{"id": "card-123"})
+	PrettyPrint(recorder, resp)
+
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("expected status 201, got %d", recorder.Code)
+	}
+	if contentType := recorder.Header().Get("Content-Type"); contentType != "application/json" {
+		t.Fatalf("expected Content-Type application/json, got %q", contentType)
+	}
+
+	expectedIndent := "{\n  \"statusCode\": 201,\n  \"message\": \"Created successfully\",\n  \"data\": {\n    \"id\": \"card-123\"\n  }\n}"
+	if recorder.Body.String() != expectedIndent {
+		t.Fatalf("body =\n%s\nwant =\n%s", recorder.Body.String(), expectedIndent)
+	}
+}
+
+func TestPrettyPrint_DefaultStatusCode(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	resp := BuildHttpResponse(0, "Default status")
+	PrettyPrint(recorder, resp)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("expected status 200 on zero statusCode, got %d", recorder.Code)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(recorder.Body.Bytes(), &decoded); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if decoded["statusCode"] != float64(0) {
+		t.Fatalf("expected response body statusCode 0, got %v", decoded["statusCode"])
+	}
+}
+
+func TestBuildHttpResponseAndDataResponse(t *testing.T) {
+	emptyResp := BuildHttpResponse(http.StatusBadRequest, "Invalid parameter")
+	if emptyResp.StatusCode != http.StatusBadRequest {
+		t.Errorf("expected 400, got %d", emptyResp.StatusCode)
+	}
+	if emptyResp.Message != "Invalid parameter" {
+		t.Errorf("expected 'Invalid parameter', got %q", emptyResp.Message)
+	}
+
+	dataResp := BuildDataResponse(http.StatusOK, "Success", "payload-data")
+	if dataResp.StatusCode != http.StatusOK {
+		t.Errorf("expected 200, got %d", dataResp.StatusCode)
+	}
+	if dataResp.Data != "payload-data" {
+		t.Errorf("expected 'payload-data', got %v", dataResp.Data)
+	}
+}
