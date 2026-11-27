@@ -771,210 +771,10 @@ func buildConfigFromMap(m any) (*Config, error) {
 		return nil, fmt.Errorf("decode config: %w", err)
 	}
 
-	applyDefaults(&cfg)
-
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
 	return &cfg, nil
-}
-
-func applyDefaults(c *Config) {
-	if c.Environment == "" {
-		c.Environment = EnvironmentDevelopment
-	}
-	if c.ShutdownTimeout == 0 {
-		c.ShutdownTimeout = 15 * time.Second
-	}
-
-	// HTTP Defaults
-	c.HTTP.BasePath = strings.TrimSpace(c.HTTP.BasePath)
-	if c.HTTP.BasePath == "" {
-		c.HTTP.BasePath = "/v2.0/chatbirrapi"
-	}
-	c.HTTP.ServicePath = strings.TrimSpace(c.HTTP.ServicePath)
-	if c.HTTP.ReadTimeout == 0 {
-		c.HTTP.ReadTimeout = 10 * time.Second
-	}
-	if c.HTTP.WriteTimeout == 0 {
-		c.HTTP.WriteTimeout = 10 * time.Second
-	}
-	if c.HTTP.IdleTimeout == 0 {
-		c.HTTP.IdleTimeout = 60 * time.Second
-	}
-	if c.HTTP.ReadHeaderTimeout == 0 {
-		c.HTTP.ReadHeaderTimeout = 2 * time.Second
-	}
-	if c.HTTP.MaxRequestBodyBytes <= 0 {
-		c.HTTP.MaxRequestBodyBytes = 2 << 20 // 2 MiB default
-	}
-	if c.HTTP.RateLimitPerMinute <= 0 {
-		c.HTTP.RateLimitPerMinute = 600
-	}
-
-	// Mongo Defaults
-	c.Mongo.Host = strings.TrimSpace(c.Mongo.Host)
-	c.Mongo.Port = strings.TrimSpace(c.Mongo.Port)
-	c.Mongo.EncryptedBasicAuth = strings.TrimSpace(c.Mongo.EncryptedBasicAuth)
-	c.Mongo.AuthSource = strings.TrimSpace(c.Mongo.AuthSource)
-	c.Mongo.Options = strings.TrimSpace(c.Mongo.Options)
-	if c.Mongo.Host == "" {
-		c.Mongo.Host = "localhost"
-	}
-	if c.Mongo.Port == "" {
-		c.Mongo.Port = "27017"
-	}
-	if c.Mongo.ConnectTimeout == 0 {
-		c.Mongo.ConnectTimeout = 10 * time.Second
-	}
-	if c.Mongo.Timeout == 0 {
-		c.Mongo.Timeout = 45 * time.Second
-	}
-	if c.Mongo.ServerSelectionTimeout == 0 {
-		c.Mongo.ServerSelectionTimeout = 5 * time.Second
-	}
-	if c.Mongo.HeartbeatInterval == 0 {
-		c.Mongo.HeartbeatInterval = 10 * time.Second
-	}
-	if c.Mongo.MaxPoolSize == 0 {
-		c.Mongo.MaxPoolSize = 50
-	}
-	if c.Mongo.MinPoolSize == 0 {
-		c.Mongo.MinPoolSize = 5
-	}
-
-	// Auth Defaults
-	c.Auth.JWTSecret = strings.TrimSpace(c.Auth.JWTSecret)
-	c.Auth.InternalSyncSecret = strings.TrimSpace(c.Auth.InternalSyncSecret)
-	c.Auth.SessionThreshold = strings.TrimSpace(c.Auth.SessionThreshold)
-	c.Auth.TempSessionTimeout = strings.TrimSpace(c.Auth.TempSessionTimeout)
-	c.Auth.ApproveSecret = strings.TrimSpace(c.Auth.ApproveSecret)
-	if c.Auth.AccessTokenTTL == 0 {
-		c.Auth.AccessTokenTTL = 15 * time.Minute
-	}
-	if c.Auth.RefreshTokenTTL == 0 {
-		c.Auth.RefreshTokenTTL = 7 * 24 * time.Hour
-	}
-
-	// Postgres Defaults
-	c.Postgres.Host = strings.TrimSpace(c.Postgres.Host)
-	c.Postgres.SSLMode = strings.TrimSpace(c.Postgres.SSLMode)
-	c.Postgres.EncryptedBasicAuth = strings.TrimSpace(c.Postgres.EncryptedBasicAuth)
-	c.Postgres.Options = strings.TrimSpace(c.Postgres.Options)
-	if c.Postgres.Host == "" {
-		c.Postgres.Host = "localhost"
-	}
-	if c.Postgres.Port == 0 {
-		c.Postgres.Port = 5432
-	}
-	if c.Postgres.SSLMode == "" {
-		c.Postgres.SSLMode = "disable"
-	}
-	if c.Postgres.MaxOpenConns == 0 {
-		c.Postgres.MaxOpenConns = 25
-	}
-	if c.Postgres.MaxIdleConns == 0 {
-		c.Postgres.MaxIdleConns = 10
-	}
-	if c.Postgres.ConnMaxLifetime == 0 {
-		c.Postgres.ConnMaxLifetime = 15 * time.Minute
-	}
-	if c.Postgres.ConnMaxIdleTime == 0 {
-		c.Postgres.ConnMaxIdleTime = 5 * time.Minute
-	}
-
-	// BasicAuth Defaults
-	c.BasicAuth.EncryptedAuth = strings.TrimSpace(c.BasicAuth.EncryptedAuth)
-
-	// Redis Defaults
-	c.Cache.Redis.Address = strings.TrimSpace(c.Cache.Redis.Address)
-	c.Cache.Redis.Host = strings.TrimSpace(c.Cache.Redis.Host)
-	c.Cache.Redis.EncryptedBasicAuth = strings.TrimSpace(c.Cache.Redis.EncryptedBasicAuth)
-	c.Cache.Redis.MasterName = strings.TrimSpace(c.Cache.Redis.MasterName)
-	if c.Cache.Redis.Port == 0 {
-		c.Cache.Redis.Port = 6379
-	}
-	if c.Cache.Redis.DialTimeout == 0 {
-		c.Cache.Redis.DialTimeout = 5 * time.Second
-	}
-	if c.Cache.Redis.ReadTimeout == 0 {
-		c.Cache.Redis.ReadTimeout = 3 * time.Second
-	}
-	if c.Cache.Redis.WriteTimeout == 0 {
-		c.Cache.Redis.WriteTimeout = 3 * time.Second
-	}
-	if strings.Contains(c.Cache.Redis.Host, ",") {
-		c.Cache.Redis.SentinelEnabled = true
-	}
-	if c.Cache.Redis.SentinelEnabled && c.Cache.Redis.MasterName == "" {
-		c.Cache.Redis.MasterName = "mymaster"
-	}
-	if c.Cache.Redis.Address == "" && c.Cache.Redis.Host != "" {
-		c.Cache.Redis.Address = fmt.Sprintf("%s:%d", c.Cache.Redis.Host, c.Cache.Redis.Port)
-	}
-
-	// Memory Cache Defaults
-	if c.Cache.Memory.Enabled {
-		if c.Cache.Memory.DefaultTTL == 0 {
-			c.Cache.Memory.DefaultTTL = 5 * time.Minute
-		}
-		if c.Cache.Memory.MaxEntries == 0 {
-			c.Cache.Memory.MaxEntries = 10000
-		}
-	}
-
-	// Crypto Defaults
-	c.Crypto.PWDSecretKey = strings.TrimSpace(c.Crypto.PWDSecretKey)
-	c.Crypto.PWDiv = strings.TrimSpace(c.Crypto.PWDiv)
-	c.Crypto.ServerPrivateKey = strings.TrimSpace(c.Crypto.ServerPrivateKey)
-	c.Crypto.ServerPublicKey = strings.TrimSpace(c.Crypto.ServerPublicKey)
-
-	// SMS Defaults
-	c.SMS.URL = strings.TrimSpace(c.SMS.URL)
-	if c.SMS.Timeout == 0 {
-		c.SMS.Timeout = 10 * time.Second
-	}
-
-	// PushToken Defaults
-	c.PushToken.PushTokenType = strings.TrimSpace(c.PushToken.PushTokenType)
-	c.PushToken.PushTokenPrivateKey = strings.TrimSpace(c.PushToken.PushTokenPrivateKey)
-	c.PushToken.PushTokenProjectId = strings.TrimSpace(c.PushToken.PushTokenProjectId)
-	c.PushToken.PushTokenPrivateKeyId = strings.TrimSpace(c.PushToken.PushTokenPrivateKeyId)
-	c.PushToken.PushTokenClientEmail = strings.TrimSpace(c.PushToken.PushTokenClientEmail)
-	c.PushToken.PushTokenClientId = strings.TrimSpace(c.PushToken.PushTokenClientId)
-	c.PushToken.PushTokenAuthURI = strings.TrimSpace(c.PushToken.PushTokenAuthURI)
-	c.PushToken.PushTokenTokenURI = strings.TrimSpace(c.PushToken.PushTokenTokenURI)
-	c.PushToken.PushTokenAuthProviderCertURL = strings.TrimSpace(c.PushToken.PushTokenAuthProviderCertURL)
-	c.PushToken.PushTokenClientCertURL = strings.TrimSpace(c.PushToken.PushTokenClientCertURL)
-	c.PushToken.PushTokenUniverseDomain = strings.TrimSpace(c.PushToken.PushTokenUniverseDomain)
-
-	// Bank Defaults
-	c.Bank.BaseURL = strings.TrimSpace(c.Bank.BaseURL)
-	c.Bank.TokenURL = strings.TrimSpace(c.Bank.TokenURL)
-	c.Bank.ClientID = strings.TrimSpace(c.Bank.ClientID)
-	c.Bank.ClientSecret = strings.TrimSpace(c.Bank.ClientSecret)
-	c.Bank.InstitutionID = strings.TrimSpace(c.Bank.InstitutionID)
-	c.Bank.Scope = strings.TrimSpace(c.Bank.Scope)
-
-	// Collections Defaults
-	c.Collections.Users = strings.TrimSpace(c.Collections.Users)
-	if c.Collections.Users == "" {
-		c.Collections.Users = "users"
-	}
-	c.Collections.LinkedAccounts = strings.TrimSpace(c.Collections.LinkedAccounts)
-	if c.Collections.LinkedAccounts == "" {
-		c.Collections.LinkedAccounts = "linkedaccounts"
-	}
-	c.Collections.Notifications = strings.TrimSpace(c.Collections.Notifications)
-	if c.Collections.Notifications == "" {
-		c.Collections.Notifications = "inapps"
-	}
-
-	// App Defaults & Service-Specific Database Configuration
-	c.App.Port = strings.TrimSpace(c.App.Port)
-	c.App.ServicePath = strings.TrimSpace(c.App.ServicePath)
-	c.App.PostgresDatabase = strings.TrimSpace(c.App.PostgresDatabase)
-	c.App.MongoDatabase = strings.TrimSpace(c.App.MongoDatabase)
 }
 
 // ===== Vault Loader =====
@@ -1366,6 +1166,7 @@ func Decode(input any, output any) error {
 		Result:           output,
 		WeaklyTypedInput: true,
 		DecodeHook: mapstructure.ComposeDecodeHookFunc(
+			stringTrimHookFunc(),
 			stringToDurationHookFunc(),
 			stringToSliceHookFunc(),
 			stringToNumberHookFunc(),
@@ -1378,13 +1179,18 @@ func Decode(input any, output any) error {
 	if err != nil {
 		return fmt.Errorf("create mapstructure decoder: %w", err)
 	}
-	if err := decoder.Decode(normalized); err != nil {
-		return err
+	return decoder.Decode(normalized)
+}
+
+func stringTrimHookFunc() mapstructure.DecodeHookFunc {
+	return func(f reflect.Type, t reflect.Type, data any) (any, error) {
+		if f.Kind() == reflect.String && t.Kind() == reflect.String {
+			if str, ok := data.(string); ok {
+				return strings.TrimSpace(str), nil
+			}
+		}
+		return data, nil
 	}
-	if cfg, ok := output.(*Config); ok {
-		applyDefaults(cfg)
-	}
-	return nil
 }
 
 func stringToDurationHookFunc() mapstructure.DecodeHookFunc {

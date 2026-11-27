@@ -85,21 +85,47 @@ func TestConfigValidation(t *testing.T) {
 
 func TestLoadDirectEnv(t *testing.T) {
 	os.Setenv("environment", "production")
+	os.Setenv("shutdownTimeout", "15s")
+	os.Setenv("http.readTimeout", "10s")
+	os.Setenv("http.writeTimeout", "10s")
+	os.Setenv("http.idleTimeout", "60s")
+	os.Setenv("http.readHeaderTimeout", "2s")
+	os.Setenv("http.maxRequestBodyBytes", "2097152")
 	os.Setenv("auth.jwtSecret", "super-secret-key-1234567890123456")
+	os.Setenv("auth.accessTokenTtl", "15m")
+	os.Setenv("auth.refreshTokenTtl", "168h")
 	os.Setenv("mongo.host", "test-cluster")
 	os.Setenv("mongo.port", "27017")
 	os.Setenv("mongo.database", "test_db")
+	os.Setenv("mongo.connectTimeout", "10s")
 	os.Setenv("postgres.host", "postgres-cluster")
+	os.Setenv("postgres.port", "5432")
 	os.Setenv("postgres.database", "postgres_db")
 	os.Setenv("cache.redis.host", "redis-cluster")
+	os.Setenv("cache.redis.dialTimeout", "5s")
+	os.Setenv("cache.redis.readTimeout", "3s")
+	os.Setenv("cache.redis.writeTimeout", "3s")
 	defer os.Unsetenv("environment")
+	defer os.Unsetenv("shutdownTimeout")
+	defer os.Unsetenv("http.readTimeout")
+	defer os.Unsetenv("http.writeTimeout")
+	defer os.Unsetenv("http.idleTimeout")
+	defer os.Unsetenv("http.readHeaderTimeout")
+	defer os.Unsetenv("http.maxRequestBodyBytes")
 	defer os.Unsetenv("auth.jwtSecret")
+	defer os.Unsetenv("auth.accessTokenTtl")
+	defer os.Unsetenv("auth.refreshTokenTtl")
 	defer os.Unsetenv("mongo.host")
 	defer os.Unsetenv("mongo.port")
 	defer os.Unsetenv("mongo.database")
+	defer os.Unsetenv("mongo.connectTimeout")
 	defer os.Unsetenv("postgres.host")
+	defer os.Unsetenv("postgres.port")
 	defer os.Unsetenv("postgres.database")
 	defer os.Unsetenv("cache.redis.host")
+	defer os.Unsetenv("cache.redis.dialTimeout")
+	defer os.Unsetenv("cache.redis.readTimeout")
+	defer os.Unsetenv("cache.redis.writeTimeout")
 
 	cfg, err := Load()
 	if err != nil {
@@ -139,13 +165,19 @@ func TestLoadCleanVaultConfig(t *testing.T) {
 						"shutdownTimeout": "15s",
 						"dashenSmsUrl":    "https://sms.dashen.bank/send",
 						"http": map[string]any{
-							"basePath":    "/v2.0/chatbirrapi",
-							"servicePath": "bootstrap",
+							"basePath":            "/v2.0/chatbirrapi",
+							"servicePath":         "bootstrap",
+							"readTimeout":         "10s",
+							"writeTimeout":        "10s",
+							"idleTimeout":         "60s",
+							"readHeaderTimeout":   "2s",
+							"maxRequestBodyBytes": 2097152,
 						},
 						"mongo": map[string]any{
-							"host":     "mongo.bank.internal",
-							"port":     "27017",
-							"database": "prod_mongo_db",
+							"host":           "mongo.bank.internal",
+							"port":           "27017",
+							"database":       "prod_mongo_db",
+							"connectTimeout": "10s",
 						},
 						"postgres": map[string]any{
 							"host":      "postgres.bank.internal",
@@ -155,11 +187,16 @@ func TestLoadCleanVaultConfig(t *testing.T) {
 						},
 						"cache": map[string]any{
 							"redis": map[string]any{
-								"address": "redis.bank.internal:6379",
+								"address":      "redis.bank.internal:6379",
+								"dialTimeout":  "5s",
+								"readTimeout":  "3s",
+								"writeTimeout": "3s",
 							},
 						},
 						"auth": map[string]any{
-							"jwtSecret": "prod-jwt-secret-key-01234567890123",
+							"jwtSecret":       "prod-jwt-secret-key-01234567890123",
+							"accessTokenTtl":  "15m",
+							"refreshTokenTtl": "168h",
 						},
 						"crypto": map[string]any{
 							"pwdSecretKey": "pwd-secret-32-byte-key-12345678",
@@ -692,8 +729,6 @@ func TestSMSURLDirectDecodingAndRedaction(t *testing.T) {
 		t.Fatalf("failed to decode: %v", err)
 	}
 
-	applyDefaults(&cfg)
-
 	if !strings.Contains(cfg.SMS.URL, "soaprequest-service") {
 		t.Fatalf("expected SMS.URL to contain soaprequest-service, got: %s", cfg.SMS.URL)
 	}
@@ -783,7 +818,6 @@ func TestConfigBasePathStructRouting(t *testing.T) {
 		if err := Decode(input, &cfg); err != nil {
 			t.Fatalf("failed to decode: %v", err)
 		}
-		applyDefaults(&cfg)
 
 		if cfg.HTTP.BasePath != "http://localhost:8080/v2.0/chatbirrapi" {
 			t.Fatalf("expected HTTP.BasePath to be set, got: %q", cfg.HTTP.BasePath)
@@ -808,7 +842,6 @@ func TestConfigBasePathStructRouting(t *testing.T) {
 		if err := Decode(input, &cfg); err != nil {
 			t.Fatalf("failed to decode: %v", err)
 		}
-		applyDefaults(&cfg)
 
 		if cfg.HTTP.BasePath != "http://localhost:8080/v2.0/chatbirrapi" {
 			t.Fatalf("expected HTTP.BasePath to be set, got: %q", cfg.HTTP.BasePath)
@@ -839,7 +872,6 @@ func TestCamelCaseMapstructure(t *testing.T) {
 	if err := Decode(input, &cfg); err != nil {
 		t.Fatalf("failed to decode: %v", err)
 	}
-	applyDefaults(&cfg)
 
 	if cfg.SMS.URL != "http://sms.bank.internal:8080" {
 		t.Errorf("expected SMS.URL 'http://sms.bank.internal:8080', got %q", cfg.SMS.URL)
@@ -864,7 +896,6 @@ func TestAuthConfigCommonAttributes(t *testing.T) {
 		if err := Decode(input, &cfg); err != nil {
 			t.Fatalf("failed to decode: %v", err)
 		}
-		applyDefaults(&cfg)
 
 		if cfg.Auth.SessionThreshold != "15" {
 			t.Errorf("expected SessionThreshold '15', got %q", cfg.Auth.SessionThreshold)
@@ -896,7 +927,6 @@ func TestAuthConfigCommonAttributes(t *testing.T) {
 		if err := Decode(input, &cfg); err != nil {
 			t.Fatalf("failed to decode: %v", err)
 		}
-		applyDefaults(&cfg)
 
 		if cfg.Auth.SessionThreshold != "20" {
 			t.Errorf("expected SessionThreshold '20', got %q", cfg.Auth.SessionThreshold)
@@ -920,7 +950,6 @@ func TestCryptoConfigKeys(t *testing.T) {
 	if err := Decode(input, &cfg); err != nil {
 		t.Fatalf("failed to decode: %v", err)
 	}
-	applyDefaults(&cfg)
 
 	if cfg.Crypto.ServerPrivateKey != "0123456789abcdef0123456789abcdef" {
 		t.Errorf("expected ServerPrivateKey match, got %q", cfg.Crypto.ServerPrivateKey)
@@ -958,7 +987,6 @@ func TestPushTokenConfig(t *testing.T) {
 		if err := Decode(input, &cfg); err != nil {
 			t.Fatalf("failed to decode: %v", err)
 		}
-		applyDefaults(&cfg)
 
 		if cfg.PushToken.PushTokenType != "service_account" {
 			t.Errorf("expected PushToken.PushTokenType service_account, got %q", cfg.PushToken.PushTokenType)
@@ -1019,7 +1047,6 @@ func TestPushTokenConfig(t *testing.T) {
 		if err := Decode(input, &cfg); err != nil {
 			t.Fatalf("failed to decode: %v", err)
 		}
-		applyDefaults(&cfg)
 
 		if cfg.PushToken.PushTokenProjectId != "project-123" {
 			t.Errorf("expected PushTokenProjectId project-123, got %q", cfg.PushToken.PushTokenProjectId)
@@ -1046,7 +1073,6 @@ func TestServiceSpecificDatabaseConfig(t *testing.T) {
 		if err := Decode(normalized, &cfg); err != nil {
 			t.Fatalf("failed to decode: %v", err)
 		}
-		applyDefaults(&cfg)
 
 		if cfg.App.PostgresDatabase != "app_pg_db" {
 			t.Errorf("expected App.PostgresDatabase 'app_pg_db', got %q", cfg.App.PostgresDatabase)
@@ -1069,7 +1095,6 @@ func TestServiceSpecificDatabaseConfig(t *testing.T) {
 		if err := Decode(normalized, &cfg); err != nil {
 			t.Fatalf("failed to decode: %v", err)
 		}
-		applyDefaults(&cfg)
 
 		if cfg.App.PostgresDatabase != "explicit_pg_db" {
 			t.Errorf("expected App.PostgresDatabase 'explicit_pg_db', got %q", cfg.App.PostgresDatabase)
@@ -1090,7 +1115,6 @@ func TestServiceSpecificDatabaseConfig(t *testing.T) {
 		if err := Decode(normalized, &cfg); err != nil {
 			t.Fatalf("failed to decode: %v", err)
 		}
-		applyDefaults(&cfg)
 
 		if cfg.App.PostgresDatabase != "flat_pg_db" {
 			t.Errorf("expected App.PostgresDatabase 'flat_pg_db', got %q", cfg.App.PostgresDatabase)
@@ -1113,7 +1137,6 @@ func TestServiceSpecificDatabaseConfig(t *testing.T) {
 		if err := Decode(normalized, &cfg); err != nil {
 			t.Fatalf("failed to decode: %v", err)
 		}
-		applyDefaults(&cfg)
 
 		if !cfg.App.PostgresEnabled {
 			t.Errorf("expected App.PostgresEnabled true, got false")
@@ -1138,7 +1161,6 @@ func TestServiceSpecificDatabaseConfig(t *testing.T) {
 		if err := Decode(normalized, &cfg); err != nil {
 			t.Fatalf("failed to decode: %v", err)
 		}
-		applyDefaults(&cfg)
 
 		if !cfg.App.PostgresEnabled {
 			t.Errorf("expected App.PostgresEnabled true normalized from postgres.enabled, got false")
@@ -1159,7 +1181,6 @@ func TestServiceSpecificDatabaseConfig(t *testing.T) {
 		if err := Decode(normalized, &cfg); err != nil {
 			t.Fatalf("failed to decode: %v", err)
 		}
-		applyDefaults(&cfg)
 
 		if !cfg.App.PostgresEnabled {
 			t.Errorf("expected App.PostgresEnabled true, got false")
@@ -1171,18 +1192,17 @@ func TestServiceSpecificDatabaseConfig(t *testing.T) {
 }
 
 func TestBankAndCollectionsConfig(t *testing.T) {
-	t.Run("default collections", func(t *testing.T) {
+	t.Run("no default collections without explicit config", func(t *testing.T) {
 		var cfg Config
-		applyDefaults(&cfg)
 
-		if cfg.Collections.Users != "users" {
-			t.Errorf("expected Collections.Users 'users', got %q", cfg.Collections.Users)
+		if cfg.Collections.Users != "" {
+			t.Errorf("expected empty Collections.Users, got %q", cfg.Collections.Users)
 		}
-		if cfg.Collections.LinkedAccounts != "linkedaccounts" {
-			t.Errorf("expected Collections.LinkedAccounts 'linkedaccounts', got %q", cfg.Collections.LinkedAccounts)
+		if cfg.Collections.LinkedAccounts != "" {
+			t.Errorf("expected empty Collections.LinkedAccounts, got %q", cfg.Collections.LinkedAccounts)
 		}
-		if cfg.Collections.Notifications != "inapps" {
-			t.Errorf("expected Collections.Notifications 'inapps', got %q", cfg.Collections.Notifications)
+		if cfg.Collections.Notifications != "" {
+			t.Errorf("expected empty Collections.Notifications, got %q", cfg.Collections.Notifications)
 		}
 	})
 
@@ -1208,7 +1228,6 @@ func TestBankAndCollectionsConfig(t *testing.T) {
 		if err := Decode(normalized, &cfg); err != nil {
 			t.Fatalf("failed to decode: %v", err)
 		}
-		applyDefaults(&cfg)
 
 		if cfg.Bank.BaseURL != "https://bank.example.com/api" {
 			t.Errorf("unexpected BaseURL: %q", cfg.Bank.BaseURL)
@@ -1260,7 +1279,6 @@ func TestBankAndCollectionsConfig(t *testing.T) {
 		if err := Decode(normalized, &cfg); err != nil {
 			t.Fatalf("failed to decode: %v", err)
 		}
-		applyDefaults(&cfg)
 
 		if cfg.Bank.BaseURL != "https://bank-flat.example.com" {
 			t.Errorf("unexpected BaseURL: %q", cfg.Bank.BaseURL)
